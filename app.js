@@ -113,7 +113,14 @@ function shrink(file, max = 1280) {
 }
 
 // ---------------------------------------------------------------- Bancs OSM (Overpass)
-const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+// Serveurs Overpass publics : on tourne entre eux si l'un est saturé.
+const OVERPASS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+];
+let serverIdx = 0;
 const CELL = 0.05; // degrés, ~5 km : on charge la carte par cases
 const osm = new Map(); // id -> banc brut OSM
 const cellState = new Map(); // key -> 'loading' | 'done'
@@ -148,16 +155,21 @@ async function loadCell(key) {
   const [i, j] = key.split('_').map(Number);
   const bbox = [i * CELL, j * CELL, (i + 1) * CELL, (j + 1) * CELL].map((n) => n.toFixed(4)).join(',');
   const q = `[out:json][timeout:60];nwr["amenity"="bench"](${bbox});out center tags;`;
-  for (const url of OVERPASS) {
+  for (let k = 0; k < OVERPASS.length * 2; k++) {
+    const url = OVERPASS[serverIdx % OVERPASS.length];
     try {
       const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
-      if (!r.ok) continue;
+      if (!r.ok) throw new Error(String(r.status));
       const rows = parseOverpass(await r.json());
       ingest(rows);
       try { localStorage.setItem(CACHE_PREFIX + key, JSON.stringify({ t: Date.now(), rows })); } catch (e) { /* plein */ }
       cellState.set(key, 'done');
       return;
-    } catch (e) { /* on essaie le serveur suivant */ }
+    } catch (e) {
+      // Serveur saturé ou en panne : on passe au suivant après une courte pause.
+      serverIdx++;
+      await new Promise((ok) => setTimeout(ok, k < OVERPASS.length ? 300 : 1500));
+    }
   }
   cellState.delete(key); // échec : on réessaiera au prochain déplacement
   throw new Error('overpass');
@@ -240,12 +252,19 @@ async function loadVisible() {
   for (let lat = b.getSouth(); lat < b.getNorth() + CELL; lat += CELL)
     for (let lon = b.getWest(); lon < b.getEast() + CELL; lon += CELL)
       keys.add(cellKey(Math.min(lat, b.getNorth()), Math.min(lon, b.getEast())));
-  const todo = [...keys].filter((k) => !cellState.has(k)).slice(0, 6);
+  const c = map.getCenter();
+  const centerKey = cellKey(c.lat, c.lng);
+  const todo = [...keys].filter((k) => !cellState.has(k))
+    .sort((a, b) => (b === centerKey) - (a === centerKey)).slice(0, 6);
   redraw();
   if (!todo.length) return;
-  const results = await Promise.allSettled(todo.map(loadCell));
-  if (results.some((r) => r.status === 'rejected')) toast('Serveur OSM occupé, réessaie en bougeant la carte');
-  redraw();
+  // Une case à la fois : les serveurs Overpass limitent les requêtes simultanées.
+  let failed = false;
+  for (const k of todo) {
+    try { await loadCell(k); } catch (e) { failed = true; }
+    redraw();
+  }
+  if (failed) toast('Serveur OSM occupé, réessaie en bougeant la carte');
   if (pendingReminder) { pendingReminder = false; showReminder(); }
 }
 map.on('moveend', loadVisible);
