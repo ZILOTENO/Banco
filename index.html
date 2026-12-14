@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Banco</title>
+<meta name="description" content="Banco : la chasse aux bancs publics. Trouve des bancs, assieds-toi, gagne de l'XP.">
+<meta name="theme-color" content="#16302b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Banco">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map" aria-label="Carte des bancs"></div>
+
+<header id="hud">
+  <button id="hud-profile" class="hud-card" aria-label="Mon profil">
+    <span class="lvl" id="hud-level">1</span>
+    <span class="hud-text">
+      <strong>Banco</strong>
+      <span class="xpbar"><span id="hud-xpfill"></span></span>
+      <small id="hud-xp">0 XP</small>
+    </span>
+  </button>
+  <div id="status" class="hud-card status" hidden></div>
+</header>
+
+<div id="fabs">
+  <button class="fab" id="btn-legend" aria-label="Légende des raretés">?</button>
+  <button class="fab" id="btn-top" aria-label="Classement des bancs">🏆</button>
+  <button class="fab" id="btn-add" aria-label="Ajouter un banc ici">+</button>
+  <button class="fab" id="btn-locate" aria-label="Me localiser">◎</button>
+</div>
+
+<div id="banner" hidden></div>
+
+<section id="sheet" class="sheet" hidden aria-live="polite"></section>
+
+<div id="toast" role="status" hidden></div>
+
+<script src="vendor/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
