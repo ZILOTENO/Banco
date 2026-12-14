@@ -98,3 +98,12 @@ form.edit input[type=range] { width: 100%; height: 36px; accent-color: var(--woo
 .me-dot { width: 18px; height: 18px; border-radius: 50%; background: #1e88e5; border: 3px solid #fff; box-shadow: 0 0 0 2px rgba(30,136,229,.35); }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+.levels { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }
+.lvlstep { border-radius: 12px; padding: 8px 4px; text-align: center; background: #f3f6f5; opacity: .5; }
+.lvlstep.got { background: var(--pine); color: #fff; opacity: 1; }
+.lvlstep b { display: block; font-size: 20px; }
+.lvlstep span { font-size: 11px; }
+.badge.got.tier-bronze { background: #f6e9dd; border-color: #b87333; }
+.badge.got.tier-argent { background: #eef1f4; border-color: #8a96a3; }
+.badge.got.tier-or { background: #fdf3d6; border-color: #d4a017; }
+.badge.got.tier-legende { background: #f1e4f7; border-color: #8e24aa; }

@@ -7,7 +7,7 @@
 
 // ---------------------------------------------------------------- Règles du jeu
 const RARITIES = {
-  classique:  { label: 'Classique',  color: '#ffffff', xp: 10,  text: '#17201d' },
+  classique:  { label: 'Classique',  color: '#ffffff', xp: 1,   text: '#17201d' },
   galere:     { label: 'Galère',     color: '#e53935', xp: 25,  text: '#ffffff' },
   panorama:   { label: 'Panorama',   color: '#1e88e5', xp: 30,  text: '#ffffff' },
   expedition: { label: 'Expédition', color: '#f9a825', xp: 60,  text: '#17201d' },
@@ -15,7 +15,8 @@ const RARITIES = {
   disparu:    { label: 'Disparu',    color: '#111111', xp: 0,   text: '#ffffff' },
 };
 const RARITY_ORDER = ['classique', 'galere', 'panorama', 'expedition', 'platinium', 'disparu'];
-const XP = { missing: 5, add: 50, rate: 5 };
+const XP = { missing: 5, add: 50, rate: 5, again: 1 }; // again : chaque nouveau passage, une fois par jour
+const BADGE_XP = { bronze: 10, argent: 25, or: 75, legende: 300 };
 const CHECKIN_RADIUS = 50; // mètres
 const REMINDER_DAYS = 3;
 
@@ -51,6 +52,10 @@ const blank = () => ({
   lastActive: 0,
   seenBadges: [],
   caught: {},   // id -> rareté au moment du premier check-in (collection)
+  checks: [],   // [{id, t, lat, lon, temp, code, wind, elev}] : détail des check-ins pour les badges
+  iso: {},      // id -> rayon (m) sans aucun autre banc, vérifié via Overpass
+  isoTodo: [],  // [{id, lat, lon, self}] vérifications d'isolement à refaire
+  photos: 0,
 });
 let S = blank();
 try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* stockage indisponible */ }
@@ -178,6 +183,24 @@ async function loadCell(key) {
   throw new Error('overpass');
 }
 
+async function overpass(q, timeoutMs = 25000) {
+  for (let k = 0; k < OVERPASS.length * 2; k++) {
+    const url = OVERPASS[serverIdx % OVERPASS.length];
+    try {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), timeoutMs);
+      const r = await fetch(url, { method: 'POST', signal: ctl.signal, body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+      clearTimeout(timer);
+      if (!r.ok) throw new Error(String(r.status));
+      return await r.json();
+    } catch (e) {
+      serverIdx++;
+      await new Promise((ok) => setTimeout(ok, k < OVERPASS.length ? 300 : 1500));
+    }
+  }
+  throw new Error('overpass');
+}
+
 // Zones préchargées (data/<zone>.json, mis à jour chaque semaine par GitHub Actions) :
 // beaucoup plus rapide et fiable que d'interroger Overpass depuis le téléphone.
 async function loadPrebuilt(zone) {
@@ -237,9 +260,12 @@ L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
 const renderer = L.canvas({ padding: 0.3, tolerance: 8 });
 const layer = L.layerGroup().addTo(map);
 const MIN_ZOOM_BENCHES = 13;
+const TAP_RADIUS = 28; // px : zone de toucher généreuse pour un doigt
+let shown = [];
 
 function redraw() {
   layer.clearLayers();
+  shown = [];
   if (map.getZoom() < MIN_ZOOM_BENCHES) { status('Zoome pour voir les bancs'); return; }
   const bounds = map.getBounds().pad(0.2);
   let n = 0;
@@ -249,12 +275,14 @@ function redraw() {
     const isSel = selected === b.id;
     L.circleMarker([b.lat, b.lon], {
       renderer,
-      radius: isSel ? 12 : visited(b.id) ? 8 : 7,
+      radius: isSel ? 13 : visited(b.id) ? 9 : 8,
       color: isSel ? '#e0812e' : visited(b.id) ? '#16302b' : '#333333',
       weight: isSel ? 4 : visited(b.id) ? 3 : 1.5,
       fillColor: r.color,
       fillOpacity: 1,
-    }).on('click', (e) => { L.DomEvent.stop(e); openBench(b.id); }).addTo(layer);
+      interactive: false,
+    }).addTo(layer);
+    shown.push(b);
     n++;
   }
   const loading = [...cellState.values()].includes('loading');
@@ -284,7 +312,17 @@ async function loadVisible() {
   if (pendingReminder) { pendingReminder = false; showReminder(); }
 }
 map.on('moveend', loadVisible);
-map.on('click', closeSheet);
+// Un toucher sur la carte ouvre le banc le plus proche du doigt, sinon ferme la fiche.
+map.on('click', (e) => {
+  const p = e.containerPoint;
+  let best = null, bestD = TAP_RADIUS;
+  for (const b of shown) {
+    const q = map.latLngToContainerPoint([b.lat, b.lon]);
+    const d = Math.hypot(q.x - p.x, q.y - p.y);
+    if (d < bestD) { bestD = d; best = b; }
+  }
+  if (best) openBench(best.id); else closeSheet();
+});
 
 // ---------------------------------------------------------------- Position GPS
 let me = null; // {lat, lon, acc}
@@ -336,7 +374,7 @@ async function openBench(id, keepScroll = false) {
   let action;
   if (b.missing) action = '<p class="muted">Ce banc a été signalé disparu.</p>';
   else if (sitToday) action = '<button class="btn btn-main" disabled>Tu t\'es assis ici aujourd\'hui ✓</button>';
-  else if (near) action = `<button class="btn btn-main" data-act="checkin">Je m'assois ici${firstVisit ? ` · +${r.xp} XP` : ''}</button>`;
+  else if (near) action = `<button class="btn btn-main" data-act="checkin">Je m'assois ici · +${firstVisit ? r.xp : XP.again} XP</button>`;
   else action = `<button class="btn btn-main" disabled>${d == null ? 'Active ta position pour t\'asseoir' : `Approche-toi : encore ${fmtDist(d - CHECKIN_RADIUS)}`}</button>`;
 
   const canRate = visits.length > 0;
@@ -374,7 +412,7 @@ async function openBench(id, keepScroll = false) {
   const inp = $('#photo-in');
   if (inp) inp.onchange = async () => {
     const f = inp.files && inp.files[0]; if (!f) return;
-    try { await addPhoto(id, await shrink(f)); toast('Photo ajoutée'); openBench(id, true); }
+    try { await addPhoto(id, await shrink(f)); S.photos = (S.photos || 0) + 1; save(); toast('Photo ajoutée'); checkBadges(); openBench(id, true); }
     catch (e) { toast('Impossible d\'enregistrer la photo'); }
   };
 }
@@ -399,10 +437,50 @@ function checkIn(id) {
   if (first) S.caught[id] = rarityOf(b);
   S.lastActive = Date.now();
   save();
+  const rec = { id, t: Date.now(), lat: b.lat, lon: b.lon };
+  S.checks.push(rec); save();
   if (first) gain(RARITIES[rarityOf(b)].xp, `Check-in ${RARITIES[rarityOf(b)].label}`);
-  else { toast('Re-bienvenue sur ce banc !'); checkBadges(); }
+  else gain(XP.again, 'Nouveau passage');
   redraw();
   openBench(id);
+  enrich(rec);
+  if (first) queueIso({ id, lat: b.lat, lon: b.lon, self: !id.startsWith('me/') });
+}
+
+// Météo et altitude au moment du check-in (Open-Meteo, gratuit et sans clé).
+async function enrich(rec) {
+  try {
+    const u = `https://api.open-meteo.com/v1/forecast?latitude=${rec.lat}&longitude=${rec.lon}&current=temperature_2m,weather_code,wind_speed_10m`;
+    const j = await (await fetch(u)).json();
+    Object.assign(rec, { temp: j.current.temperature_2m, code: j.current.weather_code, wind: j.current.wind_speed_10m, elev: j.elevation });
+    save();
+    toast(`${Math.round(rec.temp)} °C · ${Math.round(rec.elev)} m d'altitude`);
+    checkBadges();
+  } catch (e) { /* hors ligne : pas de badge météo pour ce check-in */ }
+}
+
+// Isolement : combien d'autres bancs OSM dans un rayon donné, à vol d'oiseau.
+const ISO_RADII = [1000, 5000, 50000, 500000];
+function queueIso(job) { S.isoTodo.push(job); save(); runIso(); }
+let isoBusy = false;
+async function runIso() {
+  if (isoBusy || !S.isoTodo.length) return;
+  isoBusy = true;
+  const job = S.isoTodo[0];
+  try {
+    for (const r of ISO_RADII) {
+      const q = `[out:json][timeout:60];nwr["amenity"="bench"](around:${r},${job.lat},${job.lon});out count;`;
+      const j = await overpass(q, 70000);
+      const total = +(j.elements[0]?.tags?.total ?? 0);
+      const others = total - (job.self ? 1 : 0);
+      if (others > 0) break;
+      S.iso[job.id] = r; save();
+    }
+    S.isoTodo.shift(); save();
+    checkBadges();
+  } catch (e) { /* serveur saturé : on réessaiera au prochain lancement */ }
+  isoBusy = false;
+  if (S.isoTodo.length) setTimeout(runIso, 30000);
 }
 
 function rate(id, n) {
@@ -455,7 +533,7 @@ function editBench(id) {
   showSheet(`<div class="row"><h2>Décrire ce banc</h2><button class="close" data-act="back" aria-label="Retour">✕</button></div>${benchForm(b, 'Enregistrer')}`);
   wireForm((v) => {
     S.edits[id] = Object.assign({}, S.edits[id], v); save();
-    toast('Banc mis à jour'); redraw(); openBench(id);
+    toast('Banc mis à jour'); redraw(); openBench(id); checkBadges();
   });
 }
 
@@ -471,9 +549,13 @@ function addBench() {
     S.added.push(b);
     (S.visits[b.id] = []).push(Date.now()); // l'ajouter, c'est s'y asseoir
     S.caught[b.id] = rarityOf(b);
+    const rec = { id: b.id, t: Date.now(), lat: b.lat, lon: b.lon };
+    S.checks.push(rec);
     S.lastActive = Date.now(); save();
     gain(XP.add, 'Banc ajouté');
     redraw(); openBench(b.id);
+    enrich(rec);
+    queueIso({ id: b.id, lat: b.lat, lon: b.lon, self: false });
   });
 }
 
@@ -505,63 +587,165 @@ sheet.addEventListener('click', (e) => {
 function stats() {
   const ids = Object.keys(S.visits).filter((id) => S.visits[id].length);
   const coll = Object.fromEntries(RARITY_ORDER.map((k) => [k, 0]));
-  const types = new Set();
-  let early = false;
+  const types = {};
   for (const id of ids) {
     const b = bench(id);
-    if (b) { coll[S.caught[id] || rarityOf(b)]++; if (b.type) types.add(b.type); }
-    if (S.visits[id].some((t) => new Date(t).getHours() < 7)) early = true;
+    if (b) { coll[S.caught[id] || rarityOf(b)]++; if (b.type) types[b.type] = (types[b.type] || 0) + 1; }
   }
-  const days = new Set(Object.values(S.visits).flat().map((t) => new Date(t).toDateString()));
+  const stamps = Object.values(S.visits).flat();
+  const dayKey = (t) => new Date(t).toDateString();
+  const perDay = {};
+  for (const t of stamps) perDay[dayKey(t)] = (perDay[dayKey(t)] || 0) + 1;
+  // Plus longue série de jours consécutifs avec au moins un check-in
+  let streak = 0, run = 0, prev = null;
+  for (const d of Object.keys(perDay).map((k) => new Date(k)).sort((x, y) => x - y)) {
+    run = prev && Math.round((d - prev) / 864e5) === 1 ? run + 1 : 1;
+    streak = Math.max(streak, run); prev = d;
+  }
+  const hours = stamps.map((t) => new Date(t).getHours());
+  const md = stamps.map((t) => { const d = new Date(t); return `${d.getMonth() + 1}-${d.getDate()}`; });
+  const C = S.checks.filter((c) => c.temp != null);
+  // Plus grand écart entre deux bancs visités (échantillon limité pour rester rapide)
+  const pts = S.checks.slice(-300);
+  let spread = 0;
+  for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) spread = Math.max(spread, distance(pts[i], pts[j]));
+  const isoMax = Math.max(0, ...Object.values(S.iso));
+  const codes = new Set(C.map((c) => c.code));
+  const has = (list) => list.some((c) => codes.has(c));
   return {
-    benches: ids.length, coll, types: types.size, early, days: days.size,
-    checkins: Object.values(S.visits).reduce((n, v) => n + v.length, 0),
+    benches: ids.length, coll, types, typeCount: Object.keys(types).length,
+    checkins: stamps.length, days: Object.keys(perDay).length, streak, bestDay: Math.max(0, ...Object.values(perDay)),
     ratings: Object.keys(S.ratings).length, added: S.added.length, reported: Object.keys(S.reported).length,
+    photos: S.photos || 0, edits: Object.keys(S.edits).length,
+    early: hours.some((h) => h >= 4 && h < 6), night: hours.some((h) => h < 4), noon: hours.some((h) => h === 12),
+    xmas: md.includes('12-25'), newyear: md.includes('1-1'), valentine: md.includes('2-14'), halloween: md.includes('10-31'),
+    minT: Math.min(Infinity, ...C.map((c) => c.temp)), maxT: Math.max(-Infinity, ...C.map((c) => c.temp)),
+    maxWind: Math.max(0, ...C.map((c) => c.wind || 0)),
+    maxElev: Math.max(-Infinity, ...C.map((c) => c.elev ?? -Infinity)), minElev: Math.min(Infinity, ...C.map((c) => c.elev ?? Infinity)),
+    rain: has([51, 53, 55, 61, 63, 65, 80, 81, 82]), snow: has([71, 73, 75, 77, 85, 86]), storm: has([95, 96, 99]), fog: has([45, 48]),
+    spread, isoMax,
   };
 }
+
+// [id, nom, description, palier, test] : le palier fixe l'XP gagnée (bronze 10, argent 25, or 75, légende 300).
 const BADGES = [
-  ['premier', 'Premier banc', 'Faire ton premier check-in', (s) => s.benches >= 1],
-  ['flaneur', 'Flâneur', 'T\'asseoir sur 10 bancs différents', (s) => s.benches >= 10],
-  ['pilier', 'Pilier de banc', '50 bancs différents', (s) => s.benches >= 50],
-  ['legende', 'Légende du banc', '200 bancs différents', (s) => s.benches >= 200],
-  ['galere', 'Même pas mal', 'Un banc Galère', (s) => s.coll.galere >= 1],
-  ['panorama', 'Belle vue', 'Un banc Panorama', (s) => s.coll.panorama >= 1],
-  ['expedition', 'Explorateur', 'Un banc Expédition', (s) => s.coll.expedition >= 1],
-  ['platinium', 'Sommet', 'Un banc Platinium', (s) => s.coll.platinium >= 1],
-  ['batisseur', 'Cartographe', 'Ajouter un banc', (s) => s.added >= 1],
-  ['detective', 'Détective', 'Signaler un banc disparu', (s) => s.reported >= 1],
-  ['critique', 'Critique', 'Noter 10 bancs', (s) => s.ratings >= 10],
-  ['materiaux', 'Matériauthèque', 'S\'asseoir sur 5 types de bancs', (s) => s.types >= 5],
-  ['matinal', 'Lève-tôt', 'Un check-in avant 7 h', (s) => s.early],
-  ['assidu', 'Assidu', 'Des check-ins sur 7 jours différents', (s) => s.days >= 7],
+  // Collection
+  ['premier', 'Premier banc', 'Ton premier check-in', 'bronze', (s) => s.benches >= 1],
+  ['flaneur', 'Flâneur', '10 bancs différents', 'bronze', (s) => s.benches >= 10],
+  ['pilier', 'Pilier de banc', '50 bancs différents', 'argent', (s) => s.benches >= 50],
+  ['centurion', 'Centurion', '100 bancs différents', 'argent', (s) => s.benches >= 100],
+  ['collectionneur', 'Collectionneur', '250 bancs différents', 'or', (s) => s.benches >= 250],
+  ['maitre', 'Maître des bancs', '500 bancs différents', 'or', (s) => s.benches >= 500],
+  ['legende-banc', 'Légende du banc', '1 000 bancs différents', 'legende', (s) => s.benches >= 1000],
+  // Raretés
+  ['galere', 'Même pas mal', 'Un banc Galère', 'bronze', (s) => s.coll.galere >= 1],
+  ['galere10', 'Masochiste', '10 bancs Galère', 'argent', (s) => s.coll.galere >= 10],
+  ['panorama', 'Belle vue', 'Un banc Panorama', 'bronze', (s) => s.coll.panorama >= 1],
+  ['panorama10', 'Contemplatif', '10 bancs Panorama', 'argent', (s) => s.coll.panorama >= 10],
+  ['expedition', 'Explorateur', 'Un banc Expédition', 'argent', (s) => s.coll.expedition >= 1],
+  ['expedition5', 'Aventurier', '5 bancs Expédition', 'or', (s) => s.coll.expedition >= 5],
+  ['platinium', 'Sommet', 'Un banc Platinium', 'or', (s) => s.coll.platinium >= 1],
+  ['platinium3', 'Alpiniste du banc', '3 bancs Platinium', 'legende', (s) => s.coll.platinium >= 3],
+  // Types
+  ...Object.entries(TYPES).map(([k, v]) => [`type-${k}`, `Fan de ${v.toLowerCase()}`, `5 bancs en ${v.toLowerCase()}`, 'bronze', (s) => (s.types[k] || 0) >= 5]),
+  ['materiaux', 'Matériauthèque', 'Les 7 types de bancs', 'or', (s) => s.typeCount >= 7],
+  // Cartographie
+  ['cartographe', 'Cartographe', 'Ajouter un banc', 'bronze', (s) => s.added >= 1],
+  ['batisseur', 'Bâtisseur', 'Ajouter 10 bancs', 'argent', (s) => s.added >= 10],
+  ['geometre', 'Géomètre', 'Ajouter 50 bancs', 'or', (s) => s.added >= 50],
+  ['detective', 'Détective', 'Signaler un banc disparu', 'bronze', (s) => s.reported >= 1],
+  ['enqueteur', 'Enquêteur', 'Signaler 10 bancs disparus', 'argent', (s) => s.reported >= 10],
+  ['critique', 'Critique', 'Noter 10 bancs', 'bronze', (s) => s.ratings >= 10],
+  ['guide', 'Guide Michelin', 'Noter 50 bancs', 'argent', (s) => s.ratings >= 50],
+  ['photographe', 'Photographe', 'Une photo de banc', 'bronze', (s) => s.photos >= 1],
+  ['reporter', 'Reporter', '25 photos de bancs', 'argent', (s) => s.photos >= 25],
+  ['descripteur', 'Œil de lynx', 'Décrire 10 bancs', 'bronze', (s) => s.edits >= 10],
+  // Isolement, à vol d'oiseau
+  ['iso1', 'Tranquille', 'Aucun autre banc à 1 km', 'bronze', (s) => s.isoMax >= 1000],
+  ['iso5', 'Ermite', 'Aucun autre banc à 5 km', 'argent', (s) => s.isoMax >= 5000],
+  ['iso50', 'Bout du monde', 'Aucun autre banc à 50 km', 'or', (s) => s.isoMax >= 50000],
+  ['iso500', 'Seul au monde', 'Aucun autre banc à 500 km', 'legende', (s) => s.isoMax >= 500000],
+  // Météo au moment du check-in
+  ['frais', 'Fraîcheur', 'Check-in à 5 °C ou moins', 'bronze', (s) => s.minT <= 5],
+  ['gel', 'Gelé', 'Check-in à −5 °C ou moins', 'argent', (s) => s.minT <= -5],
+  ['grand-froid', 'Grand froid', 'Check-in à −25 °C ou moins', 'legende', (s) => s.minT <= -25],
+  ['chaleur', 'Coup de chaud', 'Check-in à 30 °C ou plus', 'bronze', (s) => s.maxT >= 30],
+  ['canicule', 'Canicule', 'Check-in à 35 °C ou plus', 'argent', (s) => s.maxT >= 35],
+  ['fournaise', 'Fournaise', 'Check-in à 45 °C ou plus', 'legende', (s) => s.maxT >= 45],
+  ['pluie', 'Sous la pluie', 'Check-in pendant qu\'il pleut', 'bronze', (s) => s.rain],
+  ['neige', 'Bonhomme de neige', 'Check-in sous la neige', 'argent', (s) => s.snow],
+  ['orage', 'Paratonnerre', 'Check-in pendant un orage', 'or', (s) => s.storm],
+  ['brouillard', 'Dans la brume', 'Check-in dans le brouillard', 'argent', (s) => s.fog],
+  ['vent', 'Décoiffé', 'Check-in avec un vent de 50 km/h', 'argent', (s) => s.maxWind >= 50],
+  // Altitude
+  ['alt1000', 'Montagnard', 'Un banc à 1 000 m d\'altitude', 'argent', (s) => s.maxElev >= 1000],
+  ['alt2500', 'Haute montagne', 'Un banc à 2 500 m', 'or', (s) => s.maxElev >= 2500],
+  ['alt4000', 'Toit du monde', 'Un banc à 4 000 m', 'legende', (s) => s.maxElev >= 4000],
+  ['sous-mer', 'Sous le niveau de la mer', 'Un banc sous 0 m d\'altitude', 'or', (s) => s.minElev < 0],
+  // Voyages
+  ['voyageur', 'Voyageur', 'Deux bancs à 100 km l\'un de l\'autre', 'bronze', (s) => s.spread >= 100000],
+  ['globe', 'Globe-trotter', 'Deux bancs à 1 000 km', 'argent', (s) => s.spread >= 1000000],
+  ['monde', 'Tour du monde', 'Deux bancs à 10 000 km', 'legende', (s) => s.spread >= 10000000],
+  // Rythme
+  ['marathon', 'Marathon', '10 check-ins dans la même journée', 'argent', (s) => s.bestDay >= 10],
+  ['ultra', 'Ultra-trail', '30 check-ins dans la même journée', 'or', (s) => s.bestDay >= 30],
+  ['serie3', 'Régulier', '3 jours d\'affilée', 'bronze', (s) => s.streak >= 3],
+  ['serie7', 'Assidu', '7 jours d\'affilée', 'argent', (s) => s.streak >= 7],
+  ['serie30', 'Inarrêtable', '30 jours d\'affilée', 'legende', (s) => s.streak >= 30],
+  ['habitue', 'Habitué', '100 check-ins au total', 'argent', (s) => s.checkins >= 100],
+  // Moments
+  ['matinal', 'Lève-tôt', 'Check-in entre 4 h et 6 h', 'bronze', (s) => s.early],
+  ['noctambule', 'Noctambule', 'Check-in entre minuit et 4 h', 'bronze', (s) => s.night],
+  ['dejeuner', 'Pause déj', 'Check-in entre midi et 13 h', 'bronze', (s) => s.noon],
+  ['noel', 'Banc de Noël', 'Check-in le 25 décembre', 'argent', (s) => s.xmas],
+  ['nouvel-an', 'Bonne année', 'Check-in le 1er janvier', 'argent', (s) => s.newyear],
+  ['valentin', 'Banc des amoureux', 'Check-in le 14 février', 'argent', (s) => s.valentine],
+  ['halloween', 'Banc hanté', 'Check-in le 31 octobre', 'argent', (s) => s.halloween],
 ];
+const TIER_LABEL = { bronze: 'Bronze', argent: 'Argent', or: 'Or', legende: 'Légende' };
+
+// Paliers de niveau : les récompenses seront définies plus tard.
+const LEVEL_REWARDS = [5, 10, 20, 30, 50, 75, 100];
+
+let checkingBadges = false;
 function checkBadges() {
+  if (checkingBadges) return;
+  checkingBadges = true;
   const s = stats();
-  for (const [id, name, , test] of BADGES) {
-    if (test(s) && !S.seenBadges.includes(id)) {
+  let delay = 2700;
+  for (const [id, name, , tier, test] of BADGES) {
+    if (!S.seenBadges.includes(id) && test(s)) {
       S.seenBadges.push(id); save();
-      setTimeout(() => toast(`Badge débloqué : ${name}`, true), 2700);
+      setTimeout(() => gain(BADGE_XP[tier], `Badge ${name}`), delay);
+      delay += 2700;
     }
   }
+  checkingBadges = false;
 }
 
 function showProfile() {
   selected = null; redraw();
   const s = stats(), lvl = levelOf(S.xp);
+  const nextReward = LEVEL_REWARDS.find((n) => n > lvl);
+  const got = BADGES.filter(([id]) => S.seenBadges.includes(id)).length;
+  const tiers = ['legende', 'or', 'argent', 'bronze'];
   showSheet(`
     <div class="row"><h2>Niveau ${lvl}</h2><button class="close" data-act="close" aria-label="Fermer">✕</button></div>
-    <p class="muted">${S.xp} XP · encore ${xpForLevel(lvl + 1) - S.xp} XP pour le niveau ${lvl + 1}</p>
+    <p class="muted">${S.xp} XP · encore ${xpForLevel(lvl + 1) - S.xp} XP pour le niveau ${lvl + 1}${nextReward ? ` · récompense au niveau ${nextReward}` : ''}</p>
     <div class="stats">
       <div class="stat"><b>${s.benches}</b><span>bancs</span></div>
       <div class="stat"><b>${s.checkins}</b><span>check-ins</span></div>
-      <div class="stat"><b>${S.seenBadges.length}</b><span>badges</span></div>
+      <div class="stat"><b>${got}/${BADGES.length}</b><span>badges</span></div>
     </div>
     <h3>Collection</h3>
     <div class="collection">${RARITY_ORDER.filter((k) => k !== 'disparu').map((k) => { const r = RARITIES[k]; return `<div class="coll" style="background:${r.color};color:${r.text}"><b>${s.coll[k]}</b><span>${r.label}</span></div>`; }).join('')}</div>
-    <h3>Badges</h3>
-    <div class="badges">${BADGES.map(([id, name, desc]) => `<div class="badge ${S.seenBadges.includes(id) ? 'got' : ''}"><b>${name}</b><span>${desc}</span></div>`).join('')}</div>
+    <h3>Paliers</h3>
+    <div class="levels">${LEVEL_REWARDS.map((n) => `<div class="lvlstep ${lvl >= n ? 'got' : ''}"><b>${n}</b><span>${lvl >= n ? 'Atteint' : 'À venir'}</span></div>`).join('')}</div>
+    <p class="muted">Les récompenses des paliers arrivent bientôt.</p>
+    ${tiers.map((t) => `<h3>Badges ${TIER_LABEL[t]} · ${BADGE_XP[t]} XP</h3><div class="badges">${BADGES.filter((x) => x[3] === t).map(([id, name, desc]) => `<div class="badge tier-${t} ${S.seenBadges.includes(id) ? 'got' : ''}"><b>${name}</b><span>${desc}</span></div>`).join('')}</div>`).join('')}
     <h3>Barème</h3>
-    <ul class="legend">${RARITY_ORDER.map((k) => `<li><span class="dot" style="background:${RARITIES[k].color}"></span>${RARITIES[k].label}<span>${k === 'disparu' ? `signaler : ${XP.missing} XP` : `${RARITIES[k].xp} XP`}</span></li>`).join('')}
+    <ul class="legend">${RARITY_ORDER.map((k) => `<li><span class="dot" style="background:${RARITIES[k].color}"></span>${RARITIES[k].label}<span>${k === 'disparu' ? `signaler : ${XP.missing} XP` : `1er passage : ${RARITIES[k].xp} XP`}</span></li>`).join('')}
+      <li><span class="dot" style="background:#e0812e"></span>Repasser sur un banc<span>${XP.again} XP par jour</span></li>
       <li><span class="dot" style="background:#e0812e"></span>Ajouter un banc<span>${XP.add} XP</span></li>
       <li><span class="dot" style="background:#e0812e"></span>Noter un banc<span>${XP.rate} XP</span></li></ul>
     <h3>Dernières actions</h3>
@@ -625,4 +809,5 @@ if (!S.lastActive) S.lastActive = Date.now(), save();
 startGps();
 status('Chargement des bancs…');
 loadPrebuilt('sydney').then(loadVisible);
+setTimeout(runIso, 5000);
 })();
