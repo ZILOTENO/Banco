@@ -26,11 +26,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Télécharger les bancs de Sydney
-        run: node scripts/fetch-benches.mjs sydney
+      - name: Télécharger les bancs des villes préchargées
+        run: node scripts/fetch-benches.mjs all
       - name: Enregistrer le fichier
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/
-          git diff --cached --quiet || (git commit -m "Mise à jour des bancs OSM de Sydney" && git push)
+          git diff --cached --quiet || (git commit -m "Mise à jour des bancs OSM des villes" && git push)

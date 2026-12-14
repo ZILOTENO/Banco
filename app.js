@@ -160,27 +160,15 @@ async function loadCell(key) {
   const [i, j] = key.split('_').map(Number);
   const bbox = [i * CELL, j * CELL, (i + 1) * CELL, (j + 1) * CELL].map((n) => n.toFixed(4)).join(',');
   const q = `[out:json][timeout:60];nwr["amenity"="bench"](${bbox});out center tags;`;
-  for (let k = 0; k < OVERPASS.length * 2; k++) {
-    const url = OVERPASS[serverIdx % OVERPASS.length];
-    try {
-      const ctl = new AbortController();
-      const timer = setTimeout(() => ctl.abort(), 25000);
-      const r = await fetch(url, { method: 'POST', signal: ctl.signal, body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
-      clearTimeout(timer);
-      if (!r.ok) throw new Error(String(r.status));
-      const rows = parseOverpass(await r.json());
-      ingest(rows);
-      try { localStorage.setItem(CACHE_PREFIX + key, JSON.stringify({ t: Date.now(), rows })); } catch (e) { /* plein */ }
-      cellState.set(key, 'done');
-      return;
-    } catch (e) {
-      // Serveur saturé ou en panne : on passe au suivant après une courte pause.
-      serverIdx++;
-      await new Promise((ok) => setTimeout(ok, k < OVERPASS.length ? 300 : 1500));
-    }
+  try {
+    const rows = parseOverpass(await overpass(q, 40000));
+    ingest(rows);
+    try { localStorage.setItem(CACHE_PREFIX + key, JSON.stringify({ t: Date.now(), rows })); } catch (e) { /* plein */ }
+    cellState.set(key, 'done');
+  } catch (e) {
+    cellState.delete(key); // échec : nouvel essai automatique plus tard
+    throw e;
   }
-  cellState.delete(key); // échec : on réessaiera au prochain déplacement
-  throw new Error('overpass');
 }
 
 async function overpass(q, timeoutMs = 25000) {
@@ -203,6 +191,22 @@ async function overpass(q, timeoutMs = 25000) {
 
 // Zones préchargées (data/<zone>.json, mis à jour chaque semaine par GitHub Actions) :
 // beaucoup plus rapide et fiable que d'interroger Overpass depuis le téléphone.
+// Villes préchargées : mêmes zones que scripts/fetch-benches.mjs. Ailleurs, Overpass en direct.
+const ZONES = {
+  sydney: [-34.12, 150.6, -33.57, 151.35],
+  paris: [48.8, 2.22, 48.92, 2.47],
+  'new-york': [40.49, -74.27, 40.92, -73.68],
+  santiago: [-33.65, -70.85, -33.3, -70.45],
+  bangkok: [13.55, 100.35, 13.95, 100.8],
+  maurice: [-20.55, 57.3, -19.95, 57.82],
+};
+const zoneState = {};
+async function loadZonesFor(b) {
+  const jobs = Object.entries(ZONES)
+    .filter(([z, [s, w, n, e]]) => !zoneState[z] && b.getSouth() < n && b.getNorth() > s && b.getWest() < e && b.getEast() > w)
+    .map(([z]) => { zoneState[z] = true; return loadPrebuilt(z); });
+  await Promise.all(jobs);
+}
 async function loadPrebuilt(zone) {
   try {
     const r = await fetch(`data/${zone}.json`);
@@ -225,6 +229,28 @@ function bench(id) {
 function allBenches() {
   const ids = new Set([...osm.keys(), ...S.added.map((b) => b.id)]);
   return [...ids].map(bench);
+}
+
+// Nom du lieu (rue, parc, quartier) via Nominatim, mis en cache. Une requête à la fois (règle d'usage).
+const placeCache = (() => { try { return JSON.parse(localStorage.getItem('banco.places') || '{}'); } catch (e) { return {}; } })();
+let placeQueue = Promise.resolve();
+function placeName(b) {
+  const key = `${b.lat.toFixed(4)},${b.lon.toFixed(4)}`;
+  if (key in placeCache) return Promise.resolve(placeCache[key]);
+  placeQueue = placeQueue.then(async () => {
+    if (key in placeCache) return placeCache[key];
+    try {
+      const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=17&accept-language=fr&lat=${b.lat}&lon=${b.lon}`);
+      const j = await r.json(), a = j.address || {};
+      const spot = j.name || a.leisure || a.park || a.road || a.pedestrian || a.footway || a.path || '';
+      const area = a.suburb || a.neighbourhood || a.village || a.town || a.city || '';
+      placeCache[key] = [spot, area].filter(Boolean).join(', ') || null;
+      try { localStorage.setItem('banco.places', JSON.stringify(placeCache)); } catch (e) { /* plein */ }
+    } catch (e) { return null; }
+    await new Promise((ok) => setTimeout(ok, 1000));
+    return placeCache[key];
+  });
+  return placeQueue;
 }
 
 // ---------------------------------------------------------------- Utilitaires
@@ -252,7 +278,7 @@ function status(msg) { const s = $('#status'); s.textContent = msg || ''; s.hidd
 
 // ---------------------------------------------------------------- Carte
 const SYDNEY = [-33.8688, 151.2093];
-const map = L.map('map', { zoomControl: false, preferCanvas: true, attributionControl: true }).setView(SYDNEY, 15);
+const map = L.map('map', { zoomControl: false, preferCanvas: true, attributionControl: true }).setView(S.lastPos || SYDNEY, S.lastPos ? 16 : 15);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
   maxZoom: 19,
   attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
@@ -289,9 +315,18 @@ function redraw() {
   status(loading ? 'Chargement des bancs…' : n === 0 ? 'Aucun banc connu ici' : '');
 }
 
+let retryDelay = 5000, retryTimer = null, loadingNow = false, loadAgain = false;
 async function loadVisible() {
+  // Un seul chargement à la fois ; un déplacement pendant ce temps relance après.
+  if (loadingNow) { loadAgain = true; return; }
+  loadingNow = true;
+  try { await loadVisibleOnce(); } finally { loadingNow = false; }
+  if (loadAgain) { loadAgain = false; loadVisible(); }
+}
+async function loadVisibleOnce() {
   if (map.getZoom() < MIN_ZOOM_BENCHES) { redraw(); return; }
   const b = map.getBounds();
+  await loadZonesFor(b);
   const keys = new Set();
   for (let lat = b.getSouth(); lat < b.getNorth() + CELL; lat += CELL)
     for (let lon = b.getWest(); lon < b.getEast() + CELL; lon += CELL)
@@ -308,7 +343,13 @@ async function loadVisible() {
     try { await loadCell(k); } catch (e) { failed = true; }
     redraw();
   }
-  if (failed) toast('Serveur OSM occupé, réessaie en bougeant la carte');
+  clearTimeout(retryTimer);
+  if (failed) {
+    // Serveurs OSM saturés : nouvel essai automatique, de plus en plus espacé.
+    status(`Serveur OSM saturé, nouvel essai dans ${Math.round(retryDelay / 1000)} s`);
+    retryTimer = setTimeout(loadVisible, retryDelay);
+    retryDelay = Math.min(retryDelay * 2, 120000);
+  } else retryDelay = 5000;
   if (pendingReminder) { pendingReminder = false; showReminder(); }
 }
 map.on('moveend', loadVisible);
@@ -333,6 +374,7 @@ function startGps() {
     const first = !me;
     me = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy };
     const ll = [me.lat, me.lon];
+    if (!S.lastPos || distance({ lat: S.lastPos[0], lon: S.lastPos[1] }, me) > 200) { S.lastPos = [+me.lat.toFixed(4), +me.lon.toFixed(4)]; save(); }
     if (!meMarker) {
       meMarker = L.marker(ll, { icon: L.divIcon({ className: '', html: '<div class="me-dot"></div>', iconSize: [18, 18] }), interactive: false, keyboard: false }).addTo(map);
       meCircle = L.circle(ll, { radius: me.acc, color: '#1e88e5', weight: 1, fillOpacity: 0.08, interactive: false }).addTo(map);
@@ -378,19 +420,24 @@ async function openBench(id, keepScroll = false) {
   else action = `<button class="btn btn-main" disabled>${d == null ? 'Active ta position pour t\'asseoir' : `Approche-toi : encore ${fmtDist(d - CHECKIN_RADIUS)}`}</button>`;
 
   const canRate = visits.length > 0;
+  const described = !!S.edits[id] || id.startsWith('me/');
+  const starsOr = (n) => (described ? stars(n) : 'À noter');
+  const title = b.name || (b.type ? `Banc en ${TYPES[b.type].toLowerCase()}` : 'Banc mystère');
+  const intro = described ? '' : `<div class="hint"><b>Banc jamais décrit.</b> Il vient d'OpenStreetMap, mais personne ne l'a encore raconté. Assieds-toi dessus, puis donne-lui un nom, une vue, un accès et une photo : sa vraie rareté apparaîtra.</div>`;
   showSheet(`
     <div class="row">
       <span class="chip" style="background:${r.color};color:${r.text}">${r.label}</span>
       <button class="close" data-act="close" aria-label="Fermer">✕</button>
     </div>
-    <h2>${esc(b.name || 'Banc sans nom')}</h2>
-    <p class="muted">${d == null ? 'Distance inconnue' : `À ${fmtDist(d)}`}${visits.length ? ` · ${visits.length} visite${visits.length > 1 ? 's' : ''}` : ''}${b.osm === false || id.startsWith('me/') ? ' · ajouté par toi' : ''}</p>
+    <h2>${esc(title)}</h2>
+    <p class="muted" id="addr">${d == null ? 'Distance inconnue' : `À ${fmtDist(d)}`}${visits.length ? ` · ${visits.length} visite${visits.length > 1 ? 's' : ''}` : ''}${b.osm === false || id.startsWith('me/') ? ' · ajouté par toi' : ''}</p>
     <div class="facts">
       <div class="fact"><b>Type</b><span>${b.type ? TYPES[b.type] : 'Inconnu'}</span></div>
-      <div class="fact"><b>Vue</b><span>${stars(b.view)}</span></div>
-      <div class="fact"><b>Accès</b><span>${stars(b.access)}</span></div>
-      <div class="fact"><b>Randonnée / météo extrême</b><span>${b.extreme ? 'Oui' : 'Non'}</span></div>
+      <div class="fact"><b>Vue</b><span>${starsOr(b.view)}</span></div>
+      <div class="fact"><b>Accès</b><span>${starsOr(b.access)}</span></div>
+      <div class="fact"><b>Randonnée / météo extrême</b><span>${described ? (b.extreme ? 'Oui' : 'Non') : 'À découvrir'}</span></div>
     </div>
+    ${intro}
     ${action}
     ${canRate ? `<h3>Ta note</h3><div class="stars" role="group" aria-label="Ta note">${[1, 2, 3, 4, 5].map((n) => `<button data-rate="${n}" class="${n <= rating ? 'on' : ''}" aria-label="${n} étoile${n > 1 ? 's' : ''}">★</button>`).join('')}</div>${rating ? '' : `<p class="muted">+${XP.rate} XP pour ta première note</p>`}` : '<p class="muted">Tu pourras noter ce banc après t\'y être assis.</p>'}
     <h3>Photos</h3>
@@ -404,6 +451,10 @@ async function openBench(id, keepScroll = false) {
   `);
   if (keepScroll) sheet.scrollTop = prevScroll;
 
+  placeName(b).then((name) => {
+    const el = $('#addr'); if (!name || !el || selected !== id) return;
+    el.textContent = `${name}${d == null ? '' : ` · à ${fmtDist(d)}`}${visits.length ? ` · ${visits.length} visite${visits.length > 1 ? 's' : ''}` : ''}`;
+  });
   getPhotos(id).then((blobs) => {
     const box = $('#photos'); if (!box || selected !== id || !blobs.length) return;
     box.innerHTML = '';
@@ -573,7 +624,7 @@ function showTop() {
   showSheet(`
     <div class="row"><h2>Meilleurs bancs ici</h2><button class="close" data-act="close" aria-label="Fermer">✕</button></div>
     <p class="muted">Score selon la vue, ta note et la difficulté, sur la zone affichée.</p>
-    ${list.length ? `<ul class="list">${list.map((b, i) => { const r = RARITIES[rarityOf(b)]; return `<li><button data-open="${esc(b.id)}"><span class="rank">${i + 1}</span><span class="dot" style="background:${r.color}"></span><span>${esc(b.name || 'Banc sans nom')}${visited(b.id) ? ' ✓' : ''}<br><small class="muted">${r.label}${me ? ` · ${fmtDist(distance(me, b))}` : ''}</small></span><span class="score">${scoreOf(b).toFixed(0)}</span></button></li>`; }).join('')}</ul>` : '<p>Aucun banc dans cette zone. Zoome sur un quartier.</p>'}
+    ${list.length ? `<ul class="list">${list.map((b, i) => { const r = RARITIES[rarityOf(b)]; return `<li><button data-open="${esc(b.id)}"><span class="rank">${i + 1}</span><span class="dot" style="background:${r.color}"></span><span>${esc(b.name || (b.type ? `Banc en ${TYPES[b.type].toLowerCase()}` : 'Banc mystère'))}${visited(b.id) ? ' ✓' : ''}<br><small class="muted">${r.label}${me ? ` · ${fmtDist(distance(me, b))}` : ''}</small></span><span class="score">${scoreOf(b).toFixed(0)}</span></button></li>`; }).join('')}</ul>` : '<p>Aucun banc dans cette zone. Zoome sur un quartier.</p>'}
   `);
 }
 sheet.addEventListener('click', (e) => {
@@ -624,6 +675,7 @@ function stats() {
     maxElev: Math.max(-Infinity, ...C.map((c) => c.elev ?? -Infinity)), minElev: Math.min(Infinity, ...C.map((c) => c.elev ?? Infinity)),
     rain: has([51, 53, 55, 61, 63, 65, 80, 81, 82]), snow: has([71, 73, 75, 77, 85, 86]), storm: has([95, 96, 99]), fog: has([45, 48]),
     spread, isoMax,
+    north: S.checks.some((c) => c.lat > 0), south: S.checks.some((c) => c.lat < 0),
   };
 }
 
@@ -685,6 +737,7 @@ const BADGES = [
   // Voyages
   ['voyageur', 'Voyageur', 'Deux bancs à 100 km l\'un de l\'autre', 'bronze', (s) => s.spread >= 100000],
   ['globe', 'Globe-trotter', 'Deux bancs à 1 000 km', 'argent', (s) => s.spread >= 1000000],
+  ['hemispheres', 'Deux hémisphères', 'Un banc au nord et un au sud de l\'équateur', 'or', (s) => s.north && s.south],
   ['monde', 'Tour du monde', 'Deux bancs à 10 000 km', 'legende', (s) => s.spread >= 10000000],
   // Rythme
   ['marathon', 'Marathon', '10 check-ins dans la même journée', 'argent', (s) => s.bestDay >= 10],
@@ -808,6 +861,6 @@ if (S.lastActive && Date.now() - S.lastActive > REMINDER_DAYS * 864e5) pendingRe
 if (!S.lastActive) S.lastActive = Date.now(), save();
 startGps();
 status('Chargement des bancs…');
-loadPrebuilt('sydney').then(loadVisible);
+loadVisible();
 setTimeout(runIso, 5000);
 })();
