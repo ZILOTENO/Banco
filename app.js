@@ -158,7 +158,10 @@ async function loadCell(key) {
   for (let k = 0; k < OVERPASS.length * 2; k++) {
     const url = OVERPASS[serverIdx % OVERPASS.length];
     try {
-      const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 25000);
+      const r = await fetch(url, { method: 'POST', signal: ctl.signal, body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+      clearTimeout(timer);
       if (!r.ok) throw new Error(String(r.status));
       const rows = parseOverpass(await r.json());
       ingest(rows);
@@ -173,6 +176,19 @@ async function loadCell(key) {
   }
   cellState.delete(key); // échec : on réessaiera au prochain déplacement
   throw new Error('overpass');
+}
+
+// Zones préchargées (data/<zone>.json, mis à jour chaque semaine par GitHub Actions) :
+// beaucoup plus rapide et fiable que d'interroger Overpass depuis le téléphone.
+async function loadPrebuilt(zone) {
+  try {
+    const r = await fetch(`data/${zone}.json`);
+    if (!r.ok) return;
+    const { bbox: [s, w, n, e], rows } = await r.json();
+    ingest(rows);
+    for (let i = Math.ceil(s / CELL); (i + 1) * CELL <= n; i++)
+      for (let j = Math.ceil(w / CELL); (j + 1) * CELL <= e; j++) cellState.set(`${i}_${j}`, 'done');
+  } catch (e) { /* pas de fichier : on passera par Overpass */ }
 }
 
 // Banc complet = données OSM + ce que le joueur a ajouté ou corrigé.
@@ -256,8 +272,8 @@ async function loadVisible() {
   const centerKey = cellKey(c.lat, c.lng);
   const todo = [...keys].filter((k) => !cellState.has(k))
     .sort((a, b) => (b === centerKey) - (a === centerKey)).slice(0, 6);
-  redraw();
-  if (!todo.length) return;
+  if (!todo.length) { redraw(); return; }
+  status('Chargement des bancs…');
   // Une case à la fois : les serveurs Overpass limitent les requêtes simultanées.
   let failed = false;
   for (const k of todo) {
@@ -607,5 +623,6 @@ renderHud();
 if (S.lastActive && Date.now() - S.lastActive > REMINDER_DAYS * 864e5) pendingReminder = true;
 if (!S.lastActive) S.lastActive = Date.now(), save();
 startGps();
-loadVisible();
+status('Chargement des bancs…');
+loadPrebuilt('sydney').then(loadVisible);
 })();
