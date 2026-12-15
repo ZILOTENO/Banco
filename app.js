@@ -4,15 +4,18 @@
  */
 (() => {
 'use strict';
+const { t, badgeName } = window.I18N;
+const rLabel = (k) => t('r.' + k);
+const typeName = (k) => t('type.' + k);
 
 // ---------------------------------------------------------------- Règles du jeu
 const RARITIES = {
-  classique:  { label: 'Classique',  color: '#ffffff', xp: 1,   text: '#17201d' },
-  galere:     { label: 'Galère',     color: '#e53935', xp: 25,  text: '#ffffff' },
-  panorama:   { label: 'Panorama',   color: '#1e88e5', xp: 30,  text: '#ffffff' },
-  expedition: { label: 'Expédition', color: '#f9a825', xp: 60,  text: '#17201d' },
-  platinium:  { label: 'Platinium',  color: '#8e24aa', xp: 150, text: '#ffffff' },
-  disparu:    { label: 'Disparu',    color: '#111111', xp: 0,   text: '#ffffff' },
+  classique:  { color: '#ffffff', xp: 1,   text: '#17201d' },
+  galere:     { color: '#e53935', xp: 25,  text: '#ffffff' },
+  panorama:   { color: '#1e88e5', xp: 30,  text: '#ffffff' },
+  expedition: { color: '#f9a825', xp: 60,  text: '#17201d' },
+  platinium:  { color: '#8e24aa', xp: 150, text: '#ffffff' },
+  disparu:    { color: '#111111', xp: 0,   text: '#ffffff' },
 };
 const RARITY_ORDER = ['classique', 'galere', 'panorama', 'expedition', 'platinium', 'disparu'];
 const XP = { missing: 5, add: 50, rate: 5, again: 1 }; // again : chaque nouveau passage, une fois par jour
@@ -20,7 +23,7 @@ const BADGE_XP = { bronze: 10, argent: 25, or: 75, legende: 300 };
 const CHECKIN_RADIUS = 50; // mètres
 const REMINDER_DAYS = 3;
 
-const TYPES = { bois: 'Bois', pierre: 'Pierre', metal: 'Métal', beton: 'Béton', tronc: 'Tronc', design: 'Design', balancoire: 'Balançoire' };
+const TYPES = ['bois', 'pierre', 'metal', 'beton', 'tronc', 'design', 'balancoire'];
 const MATERIAL_TO_TYPE = {
   wood: 'bois', timber: 'bois', stone: 'pierre', granite: 'pierre', sandstone: 'pierre', marble: 'pierre',
   metal: 'metal', steel: 'metal', aluminium: 'metal', iron: 'metal', concrete: 'beton', log: 'tronc', tree_trunk: 'tronc',
@@ -59,17 +62,24 @@ const blank = () => ({
 });
 let S = blank();
 try { S = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* stockage indisponible */ }
-function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Impossible de sauvegarder sur ce téléphone'); } }
+function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast(t('save_fail')); } }
 
-function gain(xp, what) {
+// Texte d'une action du journal, dans la langue courante (k = clé, p = paramètres).
+function logText(l) {
+  if (!l.k) return l.what || '';
+  const p = l.p || {};
+  return t(l.k, { r: p.r ? rLabel(p.r) : '', name: p.b ? badgeName(p.b) : '' });
+}
+function gain(xp, k, p) {
   if (!xp) return;
   const before = levelOf(S.xp);
   S.xp += xp;
-  S.log.unshift({ t: Date.now(), xp, what });
+  const entry = { t: Date.now(), xp, k, p };
+  S.log.unshift(entry);
   S.log = S.log.slice(0, 100);
   save();
   const after = levelOf(S.xp);
-  toast(after > before ? `+${xp} XP · Niveau ${after} !` : `+${xp} XP · ${what}`, true);
+  toast(after > before ? t('level_up', { xp, lvl: after }) : t('gain', { xp, what: logText(entry) }), true);
   renderHud();
   checkBadges();
 }
@@ -262,6 +272,7 @@ function distance(a, b) {
 }
 const fmtDist = (m) => (m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const benchTitle = (b) => b.name || (b.type ? t('tt.' + b.type) : t('mystery'));
 const stars = (n) => '★'.repeat(n) + '☆'.repeat(5 - n);
 const $ = (s) => document.querySelector(s);
 const visited = (id) => (S.visits[id] || []).length > 0;
@@ -292,7 +303,7 @@ let shown = [];
 function redraw() {
   layer.clearLayers();
   shown = [];
-  if (map.getZoom() < MIN_ZOOM_BENCHES) { status('Zoome pour voir les bancs'); return; }
+  if (map.getZoom() < MIN_ZOOM_BENCHES) { status(t('zoom_in')); return; }
   const bounds = map.getBounds().pad(0.2);
   let n = 0;
   for (const b of allBenches()) {
@@ -312,7 +323,7 @@ function redraw() {
     n++;
   }
   const loading = [...cellState.values()].includes('loading');
-  status(loading ? 'Chargement des bancs…' : n === 0 ? 'Aucun banc connu ici' : '');
+  status(loading ? t('loading') : n === 0 ? t('none_here') : '');
 }
 
 let retryDelay = 5000, retryTimer = null, loadingNow = false, loadAgain = false;
@@ -336,7 +347,7 @@ async function loadVisibleOnce() {
   const todo = [...keys].filter((k) => !cellState.has(k))
     .sort((a, b) => (b === centerKey) - (a === centerKey)).slice(0, 6);
   if (!todo.length) { redraw(); return; }
-  status('Chargement des bancs…');
+  status(t('loading'));
   // Une case à la fois : les serveurs Overpass limitent les requêtes simultanées.
   let failed = false;
   for (const k of todo) {
@@ -346,7 +357,7 @@ async function loadVisibleOnce() {
   clearTimeout(retryTimer);
   if (failed) {
     // Serveurs OSM saturés : nouvel essai automatique, de plus en plus espacé.
-    status(`Serveur OSM saturé, nouvel essai dans ${Math.round(retryDelay / 1000)} s`);
+    status(t('osm_busy', { s: Math.round(retryDelay / 1000) }));
     retryTimer = setTimeout(loadVisible, retryDelay);
     retryDelay = Math.min(retryDelay * 2, 120000);
   } else retryDelay = 5000;
@@ -369,7 +380,7 @@ map.on('click', (e) => {
 let me = null; // {lat, lon, acc}
 let meMarker = null, meCircle = null, follow = false;
 function startGps() {
-  if (!('geolocation' in navigator)) { toast('Pas de GPS sur cet appareil'); return; }
+  if (!('geolocation' in navigator)) { toast(t('no_gps')); return; }
   navigator.geolocation.watchPosition((p) => {
     const first = !me;
     me = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy };
@@ -383,7 +394,7 @@ function startGps() {
     $('#btn-locate').classList.add('active');
     if (selected) openBench(selected, true);
   }, (err) => {
-    if (err.code === 1) toast('Autorise la localisation pour faire des check-ins');
+    if (err.code === 1) toast(t('allow_loc'));
   }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
 }
 
@@ -414,57 +425,63 @@ async function openBench(id, keepScroll = false) {
   const rating = S.ratings[id] || 0;
 
   let action;
-  if (b.missing) action = '<p class="muted">Ce banc a été signalé disparu.</p>';
-  else if (sitToday) action = '<button class="btn btn-main" disabled>Tu t\'es assis ici aujourd\'hui ✓</button>';
-  else if (near) action = `<button class="btn btn-main" data-act="checkin">Je m'assois ici · +${firstVisit ? r.xp : XP.again} XP</button>`;
-  else action = `<button class="btn btn-main" disabled>${d == null ? 'Active ta position pour t\'asseoir' : `Approche-toi : encore ${fmtDist(d - CHECKIN_RADIUS)}`}</button>`;
+  if (b.missing) action = `<p class="muted">${t('missing_info')}</p>`;
+  else if (sitToday) action = `<button class="btn btn-main" disabled>${t('sat_today')}</button>`;
+  else if (near) action = `<button class="btn btn-main" data-act="checkin">${t('sit_here', { xp: firstVisit ? r.xp : XP.again })}</button>`;
+  else action = `<button class="btn btn-main" disabled>${d == null ? t('need_loc') : t('get_closer', { d: fmtDist(d - CHECKIN_RADIUS) })}</button>`;
 
   const canRate = visits.length > 0;
   const described = !!S.edits[id] || id.startsWith('me/');
-  const starsOr = (n) => (described ? stars(n) : 'À noter');
-  const title = b.name || (b.type ? `Banc en ${TYPES[b.type].toLowerCase()}` : 'Banc mystère');
-  const intro = described ? '' : `<div class="hint"><b>Banc jamais décrit.</b> Il vient d'OpenStreetMap, mais personne ne l'a encore raconté. Assieds-toi dessus, puis donne-lui un nom, une vue, un accès et une photo : sa vraie rareté apparaîtra.</div>`;
+  const starsOr = (n) => (described ? stars(n) : t('to_rate'));
+  const title = benchTitle(b);
+  const intro = described ? '' : `<div class="hint">${t('hint')}</div>`;
+  const subline = (place) => [
+    place,
+    d == null ? (place ? '' : t('dist_unknown')) : t('at_dist', { d: fmtDist(d) }),
+    visits.length === 1 ? t('visits_one') : visits.length > 1 ? t('visits_many', { n: visits.length }) : '',
+    id.startsWith('me/') ? t('added_by_you') : '',
+  ].filter(Boolean).join(' · ');
   showSheet(`
     <div class="row">
-      <span class="chip" style="background:${r.color};color:${r.text}">${r.label}</span>
-      <button class="close" data-act="close" aria-label="Fermer">✕</button>
+      <span class="chip" style="background:${r.color};color:${r.text}">${rLabel(rk)}</span>
+      <button class="close" data-act="close" aria-label="${t('close')}">✕</button>
     </div>
     <h2>${esc(title)}</h2>
-    <p class="muted" id="addr">${d == null ? 'Distance inconnue' : `À ${fmtDist(d)}`}${visits.length ? ` · ${visits.length} visite${visits.length > 1 ? 's' : ''}` : ''}${b.osm === false || id.startsWith('me/') ? ' · ajouté par toi' : ''}</p>
+    <p class="muted" id="addr">${subline(null)}</p>
     <div class="facts">
-      <div class="fact"><b>Type</b><span>${b.type ? TYPES[b.type] : 'Inconnu'}</span></div>
-      <div class="fact"><b>Vue</b><span>${starsOr(b.view)}</span></div>
-      <div class="fact"><b>Accès</b><span>${starsOr(b.access)}</span></div>
-      <div class="fact"><b>Randonnée / météo extrême</b><span>${described ? (b.extreme ? 'Oui' : 'Non') : 'À découvrir'}</span></div>
+      <div class="fact"><b>${t('f_type')}</b><span>${b.type ? typeName(b.type) : t('unknown')}</span></div>
+      <div class="fact"><b>${t('f_view')}</b><span>${starsOr(b.view)}</span></div>
+      <div class="fact"><b>${t('f_access')}</b><span>${starsOr(b.access)}</span></div>
+      <div class="fact"><b>${t('f_extreme')}</b><span>${described ? (b.extreme ? t('yes') : t('no')) : t('to_discover')}</span></div>
     </div>
     ${intro}
     ${action}
-    ${canRate ? `<h3>Ta note</h3><div class="stars" role="group" aria-label="Ta note">${[1, 2, 3, 4, 5].map((n) => `<button data-rate="${n}" class="${n <= rating ? 'on' : ''}" aria-label="${n} étoile${n > 1 ? 's' : ''}">★</button>`).join('')}</div>${rating ? '' : `<p class="muted">+${XP.rate} XP pour ta première note</p>`}` : '<p class="muted">Tu pourras noter ce banc après t\'y être assis.</p>'}
-    <h3>Photos</h3>
-    <div class="photos" id="photos"><span class="muted">Aucune photo</span></div>
+    ${canRate ? `<h3>${t('your_rating')}</h3><div class="stars" role="group" aria-label="${t('your_rating')}">${[1, 2, 3, 4, 5].map((n) => `<button data-rate="${n}" class="${n <= rating ? 'on' : ''}" aria-label="${n} ★">★</button>`).join('')}</div>${rating ? '' : `<p class="muted">${t('first_rating', { xp: XP.rate })}</p>`}` : `<p class="muted">${t('rate_after')}</p>`}
+    <h3>${t('photos')}</h3>
+    <div class="photos" id="photos"><span class="muted">${t('no_photo')}</span></div>
     <div class="btn-row">
-      ${canRate ? '<label class="btn btn-soft" style="display:grid;place-items:center">Ajouter une photo<input type="file" accept="image/*" capture="environment" id="photo-in" hidden></label>' : '<button class="btn btn-soft" disabled>Photo après check-in</button>'}
-      ${canRate ? '<button class="btn btn-soft" data-act="edit">Décrire ce banc</button>' : '<button class="btn btn-soft" disabled>Décrire après check-in</button>'}
+      ${canRate ? `<label class="btn btn-soft" style="display:grid;place-items:center">${t('add_photo')}<input type="file" accept="image/*" capture="environment" id="photo-in" hidden></label>` : `<button class="btn btn-soft" disabled>${t('photo_after')}</button>`}
+      ${canRate ? `<button class="btn btn-soft" data-act="edit">${t('describe')}</button>` : `<button class="btn btn-soft" disabled>${t('describe_after')}</button>`}
     </div>
-    ${!b.missing ? `<button class="btn btn-soft" data-act="missing" ${near ? '' : 'disabled'}>Signaler disparu${near ? ` · +${XP.missing} XP` : ' (sur place)'}</button>` : ''}
-    <button class="btn btn-soft" data-act="go">Itinéraire</button>
+    ${!b.missing ? `<button class="btn btn-soft" data-act="missing" ${near ? '' : 'disabled'}>${t('report')}${near ? ` · +${XP.missing} XP` : ` ${t('on_site')}`}</button>` : ''}
+    <button class="btn btn-soft" data-act="go">${t('directions')}</button>
   `);
   if (keepScroll) sheet.scrollTop = prevScroll;
 
   placeName(b).then((name) => {
     const el = $('#addr'); if (!name || !el || selected !== id) return;
-    el.textContent = `${name}${d == null ? '' : ` · à ${fmtDist(d)}`}${visits.length ? ` · ${visits.length} visite${visits.length > 1 ? 's' : ''}` : ''}`;
+    el.textContent = subline(name);
   });
   getPhotos(id).then((blobs) => {
     const box = $('#photos'); if (!box || selected !== id || !blobs.length) return;
     box.innerHTML = '';
-    for (const bl of blobs) { const img = new Image(); img.alt = 'Photo du banc'; img.src = URL.createObjectURL(bl); box.appendChild(img); }
+    for (const bl of blobs) { const img = new Image(); img.alt = t('bench_photo'); img.src = URL.createObjectURL(bl); box.appendChild(img); }
   });
   const inp = $('#photo-in');
   if (inp) inp.onchange = async () => {
     const f = inp.files && inp.files[0]; if (!f) return;
-    try { await addPhoto(id, await shrink(f)); S.photos = (S.photos || 0) + 1; save(); toast('Photo ajoutée'); checkBadges(); openBench(id, true); }
-    catch (e) { toast('Impossible d\'enregistrer la photo'); }
+    try { await addPhoto(id, await shrink(f)); S.photos = (S.photos || 0) + 1; save(); toast(t('photo_added')); checkBadges(); openBench(id, true); }
+    catch (e) { toast(t('photo_fail')); }
   };
 }
 
@@ -482,7 +499,7 @@ sheet.addEventListener('click', (e) => {
 
 function checkIn(id) {
   const b = bench(id);
-  if (!me || distance(me, b) > CHECKIN_RADIUS) { toast('Trop loin du banc'); return openBench(id); }
+  if (!me || distance(me, b) > CHECKIN_RADIUS) { toast(t('too_far')); return openBench(id); }
   const first = !visited(id);
   (S.visits[id] = S.visits[id] || []).push(Date.now());
   if (first) S.caught[id] = rarityOf(b);
@@ -490,8 +507,8 @@ function checkIn(id) {
   save();
   const rec = { id, t: Date.now(), lat: b.lat, lon: b.lon };
   S.checks.push(rec); save();
-  if (first) gain(RARITIES[rarityOf(b)].xp, `Check-in ${RARITIES[rarityOf(b)].label}`);
-  else gain(XP.again, 'Nouveau passage');
+  if (first) gain(RARITIES[rarityOf(b)].xp, 'w_checkin', { r: rarityOf(b) });
+  else gain(XP.again, 'w_again');
   redraw();
   openBench(id);
   enrich(rec);
@@ -505,7 +522,7 @@ async function enrich(rec) {
     const j = await (await fetch(u)).json();
     Object.assign(rec, { temp: j.current.temperature_2m, code: j.current.weather_code, wind: j.current.wind_speed_10m, elev: j.elevation });
     save();
-    toast(`${Math.round(rec.temp)} °C · ${Math.round(rec.elev)} m d'altitude`);
+    toast(t('weather', { t: Math.round(rec.temp), e: Math.round(rec.elev) }));
     checkBadges();
   } catch (e) { /* hors ligne : pas de badge météo pour ce check-in */ }
 }
@@ -538,29 +555,29 @@ function rate(id, n) {
   if (!visited(id)) return;
   const first = !S.ratings[id];
   S.ratings[id] = n; save();
-  if (first) gain(XP.rate, 'Note'); else toast('Note mise à jour');
+  if (first) gain(XP.rate, 'w_rate'); else toast(t('rating_updated'));
   openBench(id, true);
 }
 
 function reportMissing(id) {
   const b = bench(id);
-  if (!me || distance(me, b) > CHECKIN_RADIUS) return toast('Va sur place pour signaler un banc disparu');
+  if (!me || distance(me, b) > CHECKIN_RADIUS) return toast(t('go_to_report'));
   S.reported[id] = true; S.lastActive = Date.now(); save();
-  gain(XP.missing, 'Banc disparu signalé');
+  gain(XP.missing, 'w_report');
   redraw(); openBench(id);
 }
 
 function benchForm(b, submitLabel) {
   return `
     <form class="edit" id="bench-form">
-      <label>Nom<input type="text" name="name" maxlength="80" value="${esc(b.name || '')}" placeholder="Ex. Banc du phare"></label>
-      <label>Type<select name="type"><option value="">Inconnu</option>${Object.entries(TYPES).map(([k, v]) => `<option value="${k}" ${b.type === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-      <label>Vue : <output id="o-view">${b.view}</output>/5<input type="range" name="view" min="1" max="5" value="${b.view}"></label>
-      <label>Facilité d'accès : <output id="o-access">${b.access}</output>/5<input type="range" name="access" min="1" max="5" value="${b.access}"></label>
-      <label class="check"><input type="checkbox" name="extreme" ${b.extreme ? 'checked' : ''}>Randonnée ou météo extrême</label>
+      <label>${t('name')}<input type="text" name="name" maxlength="80" value="${esc(b.name || '')}" placeholder="${esc(t('name_ph'))}"></label>
+      <label>${t('f_type')}<select name="type"><option value="">${t('unknown')}</option>${TYPES.map((k) => `<option value="${k}" ${b.type === k ? 'selected' : ''}>${typeName(k)}</option>`).join('')}</select></label>
+      <label>${t('view_lbl')} : <output id="o-view">${b.view}</output>/5<input type="range" name="view" min="1" max="5" value="${b.view}"></label>
+      <label>${t('access_lbl')} : <output id="o-access">${b.access}</output>/5<input type="range" name="access" min="1" max="5" value="${b.access}"></label>
+      <label class="check"><input type="checkbox" name="extreme" ${b.extreme ? 'checked' : ''}>${t('extreme_lbl')}</label>
       <p class="muted" id="form-rarity"></p>
       <button class="btn btn-main" type="submit">${submitLabel}</button>
-      <button class="btn btn-soft" type="button" data-act="${selected ? 'back' : 'close'}">Annuler</button>
+      <button class="btn btn-soft" type="button" data-act="${selected ? 'back' : 'close'}">${t('cancel')}</button>
     </form>`;
 }
 function wireForm(onSubmit) {
@@ -572,8 +589,7 @@ function wireForm(onSubmit) {
   });
   const upd = () => {
     $('#o-view').textContent = f.view.value; $('#o-access').textContent = f.access.value;
-    const r = RARITIES[rarityOf({ ...read(), missing: false })];
-    $('#form-rarity').textContent = `Rareté : ${r.label}`;
+    $('#form-rarity').textContent = t('rarity_lbl', { r: rLabel(rarityOf({ ...read(), missing: false })) });
   };
   f.addEventListener('input', upd); upd();
   f.addEventListener('submit', (e) => { e.preventDefault(); onSubmit(read()); });
@@ -581,20 +597,20 @@ function wireForm(onSubmit) {
 
 function editBench(id) {
   const b = bench(id);
-  showSheet(`<div class="row"><h2>Décrire ce banc</h2><button class="close" data-act="back" aria-label="Retour">✕</button></div>${benchForm(b, 'Enregistrer')}`);
+  showSheet(`<div class="row"><h2>${t('describe_title')}</h2><button class="close" data-act="back" aria-label="${t('back')}">✕</button></div>${benchForm(b, t('save_btn'))}`);
   wireForm((v) => {
     S.edits[id] = Object.assign({}, S.edits[id], v); save();
-    toast('Banc mis à jour'); redraw(); openBench(id); checkBadges();
+    toast(t('updated')); redraw(); openBench(id); checkBadges();
   });
 }
 
 function addBench() {
-  if (!me) return toast('Active ta position pour ajouter un banc');
-  if (me.acc > 60) return toast(`GPS imprécis (${Math.round(me.acc)} m), attends un peu`);
+  if (!me) return toast(t('need_loc_add'));
+  if (me.acc > 60) return toast(t('gps_bad', { m: Math.round(me.acc) }));
   const near = allBenches().find((b) => distance(me, b) < 8);
-  if (near) { toast('Il y a déjà un banc ici'); return openBench(near.id); }
+  if (near) { toast(t('already_here')); return openBench(near.id); }
   selected = null;
-  showSheet(`<div class="row"><h2>Nouveau banc ici</h2><button class="close" data-act="close" aria-label="Fermer">✕</button></div><p class="muted">Position : ta position GPS actuelle. +${XP.add} XP</p>${benchForm({ view: 3, access: 3, extreme: false }, 'Ajouter ce banc')}`);
+  showSheet(`<div class="row"><h2>${t('new_here')}</h2><button class="close" data-act="close" aria-label="${t('close')}">✕</button></div><p class="muted">${t('new_pos', { xp: XP.add })}</p>${benchForm({ view: 3, access: 3, extreme: false }, t('add_btn'))}`);
   wireForm((v) => {
     const b = Object.assign({ id: `me/${Date.now()}`, lat: +me.lat.toFixed(6), lon: +me.lon.toFixed(6) }, v);
     S.added.push(b);
@@ -603,7 +619,7 @@ function addBench() {
     const rec = { id: b.id, t: Date.now(), lat: b.lat, lon: b.lon };
     S.checks.push(rec);
     S.lastActive = Date.now(); save();
-    gain(XP.add, 'Banc ajouté');
+    gain(XP.add, 'w_add');
     redraw(); openBench(b.id);
     enrich(rec);
     queueIso({ id: b.id, lat: b.lat, lon: b.lon, self: false });
@@ -622,9 +638,9 @@ function showTop() {
   const list = allBenches().filter((b) => !b.missing && bounds.contains([b.lat, b.lon]))
     .sort((a, b) => scoreOf(b) - scoreOf(a)).slice(0, 20);
   showSheet(`
-    <div class="row"><h2>Meilleurs bancs ici</h2><button class="close" data-act="close" aria-label="Fermer">✕</button></div>
-    <p class="muted">Score selon la vue, ta note et la difficulté, sur la zone affichée.</p>
-    ${list.length ? `<ul class="list">${list.map((b, i) => { const r = RARITIES[rarityOf(b)]; return `<li><button data-open="${esc(b.id)}"><span class="rank">${i + 1}</span><span class="dot" style="background:${r.color}"></span><span>${esc(b.name || (b.type ? `Banc en ${TYPES[b.type].toLowerCase()}` : 'Banc mystère'))}${visited(b.id) ? ' ✓' : ''}<br><small class="muted">${r.label}${me ? ` · ${fmtDist(distance(me, b))}` : ''}</small></span><span class="score">${scoreOf(b).toFixed(0)}</span></button></li>`; }).join('')}</ul>` : '<p>Aucun banc dans cette zone. Zoome sur un quartier.</p>'}
+    <div class="row"><h2>${t('top_title')}</h2><button class="close" data-act="close" aria-label="${t('close')}">✕</button></div>
+    <p class="muted">${t('top_sub')}</p>
+    ${list.length ? `<ul class="list">${list.map((b, i) => { const r = RARITIES[rarityOf(b)]; return `<li><button data-open="${esc(b.id)}"><span class="rank">${i + 1}</span><span class="dot" style="background:${r.color}"></span><span>${esc(benchTitle(b))}${visited(b.id) ? ' ✓' : ''}<br><small class="muted">${rLabel(rarityOf(b))}${me ? ` · ${fmtDist(distance(me, b))}` : ''}</small></span><span class="score">${scoreOf(b).toFixed(0)}</span></button></li>`; }).join('')}</ul>` : `<p>${t('top_empty')}</p>`}
   `);
 }
 sheet.addEventListener('click', (e) => {
@@ -679,83 +695,71 @@ function stats() {
   };
 }
 
-// [id, nom, description, palier, test] : le palier fixe l'XP gagnée (bronze 10, argent 25, or 75, légende 300).
+// Formats selon la langue choisie.
+const num = (n) => new Intl.NumberFormat(window.I18N.locale()).format(n);
+const km = (m) => (m >= 1000 ? `${num(m / 1000)} km` : `${num(m)} m`);
+const deg = (c) => `${c > 0 ? '+' : c < 0 ? '−' : ''}${num(Math.abs(c))} °C`;
+const hour = (h) => `${String(h).padStart(2, '0')}:00`;
+const day = (m, d) => new Date(2000, m - 1, d).toLocaleDateString(window.I18N.locale(), { day: 'numeric', month: 'long' });
+const times = (label, n) => `${label} × ${num(n)}`;
+
+// [id, palier, test, description] : le palier fixe l'XP gagnée. Les noms viennent de i18n.js (même ordre).
+const B = (id, tier, test, desc) => [id, tier, test, desc];
 const BADGES = [
   // Collection
-  ['premier', 'Premier banc', 'Ton premier check-in', 'bronze', (s) => s.benches >= 1],
-  ['flaneur', 'Flâneur', '10 bancs différents', 'bronze', (s) => s.benches >= 10],
-  ['pilier', 'Pilier de banc', '50 bancs différents', 'argent', (s) => s.benches >= 50],
-  ['centurion', 'Centurion', '100 bancs différents', 'argent', (s) => s.benches >= 100],
-  ['collectionneur', 'Collectionneur', '250 bancs différents', 'or', (s) => s.benches >= 250],
-  ['maitre', 'Maître des bancs', '500 bancs différents', 'or', (s) => s.benches >= 500],
-  ['legende-banc', 'Légende du banc', '1 000 bancs différents', 'legende', (s) => s.benches >= 1000],
+  B('premier', 'bronze', (s) => s.benches >= 1, () => t('bd_first')),
+  ...[['flaneur', 10, 'bronze'], ['pilier', 50, 'argent'], ['centurion', 100, 'argent'], ['collectionneur', 250, 'or'], ['maitre', 500, 'or'], ['legende-banc', 1000, 'legende']]
+    .map(([id, n, tier]) => B(id, tier, (s) => s.benches >= n, () => t('bd_benches', { n: num(n) }))),
   // Raretés
-  ['galere', 'Même pas mal', 'Un banc Galère', 'bronze', (s) => s.coll.galere >= 1],
-  ['galere10', 'Masochiste', '10 bancs Galère', 'argent', (s) => s.coll.galere >= 10],
-  ['panorama', 'Belle vue', 'Un banc Panorama', 'bronze', (s) => s.coll.panorama >= 1],
-  ['panorama10', 'Contemplatif', '10 bancs Panorama', 'argent', (s) => s.coll.panorama >= 10],
-  ['expedition', 'Explorateur', 'Un banc Expédition', 'argent', (s) => s.coll.expedition >= 1],
-  ['expedition5', 'Aventurier', '5 bancs Expédition', 'or', (s) => s.coll.expedition >= 5],
-  ['platinium', 'Sommet', 'Un banc Platinium', 'or', (s) => s.coll.platinium >= 1],
-  ['platinium3', 'Alpiniste du banc', '3 bancs Platinium', 'legende', (s) => s.coll.platinium >= 3],
+  ...[['galere', 'galere', 1, 'bronze'], ['galere10', 'galere', 10, 'argent'], ['panorama', 'panorama', 1, 'bronze'], ['panorama10', 'panorama', 10, 'argent'],
+    ['expedition', 'expedition', 1, 'argent'], ['expedition5', 'expedition', 5, 'or'], ['platinium', 'platinium', 1, 'or'], ['platinium3', 'platinium', 3, 'legende']]
+    .map(([id, r, n, tier]) => B(id, tier, (s) => s.coll[r] >= n, () => times(rLabel(r), n))),
   // Types
-  ...Object.entries(TYPES).map(([k, v]) => [`type-${k}`, `Fan de ${v.toLowerCase()}`, `5 bancs en ${v.toLowerCase()}`, 'bronze', (s) => (s.types[k] || 0) >= 5]),
-  ['materiaux', 'Matériauthèque', 'Les 7 types de bancs', 'or', (s) => s.typeCount >= 7],
+  ...TYPES.map((k) => B(`type-${k}`, 'bronze', (s) => (s.types[k] || 0) >= 5, () => times(t('tt.' + k), 5))),
+  B('materiaux', 'or', (s) => s.typeCount >= 7, () => t('bd_all_types')),
   // Cartographie
-  ['cartographe', 'Cartographe', 'Ajouter un banc', 'bronze', (s) => s.added >= 1],
-  ['batisseur', 'Bâtisseur', 'Ajouter 10 bancs', 'argent', (s) => s.added >= 10],
-  ['geometre', 'Géomètre', 'Ajouter 50 bancs', 'or', (s) => s.added >= 50],
-  ['detective', 'Détective', 'Signaler un banc disparu', 'bronze', (s) => s.reported >= 1],
-  ['enqueteur', 'Enquêteur', 'Signaler 10 bancs disparus', 'argent', (s) => s.reported >= 10],
-  ['critique', 'Critique', 'Noter 10 bancs', 'bronze', (s) => s.ratings >= 10],
-  ['guide', 'Guide Michelin', 'Noter 50 bancs', 'argent', (s) => s.ratings >= 50],
-  ['photographe', 'Photographe', 'Une photo de banc', 'bronze', (s) => s.photos >= 1],
-  ['reporter', 'Reporter', '25 photos de bancs', 'argent', (s) => s.photos >= 25],
-  ['descripteur', 'Œil de lynx', 'Décrire 10 bancs', 'bronze', (s) => s.edits >= 10],
+  ...[['cartographe', 'added', 1, 'bronze', 'act_add'], ['batisseur', 'added', 10, 'argent', 'act_add'], ['geometre', 'added', 50, 'or', 'act_add'],
+    ['detective', 'reported', 1, 'bronze', 'act_report'], ['enqueteur', 'reported', 10, 'argent', 'act_report'],
+    ['critique', 'ratings', 10, 'bronze', 'act_rate'], ['guide', 'ratings', 50, 'argent', 'act_rate'],
+    ['photographe', 'photos', 1, 'bronze', 'act_photo'], ['reporter', 'photos', 25, 'argent', 'act_photo'], ['descripteur', 'edits', 10, 'bronze', 'act_describe']]
+    .map(([id, field, n, tier, act]) => B(id, tier, (s) => s[field] >= n, () => times(t(act), n))),
   // Isolement, à vol d'oiseau
-  ['iso1', 'Tranquille', 'Aucun autre banc à 1 km', 'bronze', (s) => s.isoMax >= 1000],
-  ['iso5', 'Ermite', 'Aucun autre banc à 5 km', 'argent', (s) => s.isoMax >= 5000],
-  ['iso50', 'Bout du monde', 'Aucun autre banc à 50 km', 'or', (s) => s.isoMax >= 50000],
-  ['iso500', 'Seul au monde', 'Aucun autre banc à 500 km', 'legende', (s) => s.isoMax >= 500000],
+  ...[['iso1', 1000, 'bronze'], ['iso5', 5000, 'argent'], ['iso50', 50000, 'or'], ['iso500', 500000, 'legende']]
+    .map(([id, m, tier]) => B(id, tier, (s) => s.isoMax >= m, () => t('bd_iso', { d: km(m) }))),
   // Météo au moment du check-in
-  ['frais', 'Fraîcheur', 'Check-in à 5 °C ou moins', 'bronze', (s) => s.minT <= 5],
-  ['gel', 'Gelé', 'Check-in à −5 °C ou moins', 'argent', (s) => s.minT <= -5],
-  ['grand-froid', 'Grand froid', 'Check-in à −25 °C ou moins', 'legende', (s) => s.minT <= -25],
-  ['chaleur', 'Coup de chaud', 'Check-in à 30 °C ou plus', 'bronze', (s) => s.maxT >= 30],
-  ['canicule', 'Canicule', 'Check-in à 35 °C ou plus', 'argent', (s) => s.maxT >= 35],
-  ['fournaise', 'Fournaise', 'Check-in à 45 °C ou plus', 'legende', (s) => s.maxT >= 45],
-  ['pluie', 'Sous la pluie', 'Check-in pendant qu\'il pleut', 'bronze', (s) => s.rain],
-  ['neige', 'Bonhomme de neige', 'Check-in sous la neige', 'argent', (s) => s.snow],
-  ['orage', 'Paratonnerre', 'Check-in pendant un orage', 'or', (s) => s.storm],
-  ['brouillard', 'Dans la brume', 'Check-in dans le brouillard', 'argent', (s) => s.fog],
-  ['vent', 'Décoiffé', 'Check-in avec un vent de 50 km/h', 'argent', (s) => s.maxWind >= 50],
+  ...[['frais', 5, 'bronze'], ['gel', -5, 'argent'], ['grand-froid', -25, 'legende']]
+    .map(([id, c, tier]) => B(id, tier, (s) => s.minT <= c, () => t('bd_tmin', { t: deg(c) }))),
+  ...[['chaleur', 30, 'bronze'], ['canicule', 35, 'argent'], ['fournaise', 45, 'legende']]
+    .map(([id, c, tier]) => B(id, tier, (s) => s.maxT >= c, () => t('bd_tmax', { t: deg(c) }))),
+  B('pluie', 'bronze', (s) => s.rain, () => t('bd_rain')),
+  B('neige', 'argent', (s) => s.snow, () => t('bd_snow')),
+  B('orage', 'or', (s) => s.storm, () => t('bd_storm')),
+  B('brouillard', 'argent', (s) => s.fog, () => t('bd_fog')),
+  B('vent', 'argent', (s) => s.maxWind >= 50, () => t('bd_wind', { v: 50 })),
   // Altitude
-  ['alt1000', 'Montagnard', 'Un banc à 1 000 m d\'altitude', 'argent', (s) => s.maxElev >= 1000],
-  ['alt2500', 'Haute montagne', 'Un banc à 2 500 m', 'or', (s) => s.maxElev >= 2500],
-  ['alt4000', 'Toit du monde', 'Un banc à 4 000 m', 'legende', (s) => s.maxElev >= 4000],
-  ['sous-mer', 'Sous le niveau de la mer', 'Un banc sous 0 m d\'altitude', 'or', (s) => s.minElev < 0],
+  ...[['alt1000', 1000, 'argent'], ['alt2500', 2500, 'or'], ['alt4000', 4000, 'legende']]
+    .map(([id, m, tier]) => B(id, tier, (s) => s.maxElev >= m, () => t('bd_alt', { m: `${num(m)} m` }))),
+  B('sous-mer', 'or', (s) => s.minElev < 0, () => t('bd_below')),
   // Voyages
-  ['voyageur', 'Voyageur', 'Deux bancs à 100 km l\'un de l\'autre', 'bronze', (s) => s.spread >= 100000],
-  ['globe', 'Globe-trotter', 'Deux bancs à 1 000 km', 'argent', (s) => s.spread >= 1000000],
-  ['hemispheres', 'Deux hémisphères', 'Un banc au nord et un au sud de l\'équateur', 'or', (s) => s.north && s.south],
-  ['monde', 'Tour du monde', 'Deux bancs à 10 000 km', 'legende', (s) => s.spread >= 10000000],
+  B('voyageur', 'bronze', (s) => s.spread >= 100000, () => t('bd_spread', { d: km(100000) })),
+  B('globe', 'argent', (s) => s.spread >= 1000000, () => t('bd_spread', { d: km(1000000) })),
+  B('hemispheres', 'or', (s) => s.north && s.south, () => t('bd_hemi')),
+  B('monde', 'legende', (s) => s.spread >= 10000000, () => t('bd_spread', { d: km(10000000) })),
   // Rythme
-  ['marathon', 'Marathon', '10 check-ins dans la même journée', 'argent', (s) => s.bestDay >= 10],
-  ['ultra', 'Ultra-trail', '30 check-ins dans la même journée', 'or', (s) => s.bestDay >= 30],
-  ['serie3', 'Régulier', '3 jours d\'affilée', 'bronze', (s) => s.streak >= 3],
-  ['serie7', 'Assidu', '7 jours d\'affilée', 'argent', (s) => s.streak >= 7],
-  ['serie30', 'Inarrêtable', '30 jours d\'affilée', 'legende', (s) => s.streak >= 30],
-  ['habitue', 'Habitué', '100 check-ins au total', 'argent', (s) => s.checkins >= 100],
+  B('marathon', 'argent', (s) => s.bestDay >= 10, () => t('bd_day', { n: 10 })),
+  B('ultra', 'or', (s) => s.bestDay >= 30, () => t('bd_day', { n: 30 })),
+  ...[['serie3', 3, 'bronze'], ['serie7', 7, 'argent'], ['serie30', 30, 'legende']]
+    .map(([id, n, tier]) => B(id, tier, (s) => s.streak >= n, () => t('bd_streak', { n }))),
+  B('habitue', 'argent', (s) => s.checkins >= 100, () => t('bd_total', { n: 100 })),
   // Moments
-  ['matinal', 'Lève-tôt', 'Check-in entre 4 h et 6 h', 'bronze', (s) => s.early],
-  ['noctambule', 'Noctambule', 'Check-in entre minuit et 4 h', 'bronze', (s) => s.night],
-  ['dejeuner', 'Pause déj', 'Check-in entre midi et 13 h', 'bronze', (s) => s.noon],
-  ['noel', 'Banc de Noël', 'Check-in le 25 décembre', 'argent', (s) => s.xmas],
-  ['nouvel-an', 'Bonne année', 'Check-in le 1er janvier', 'argent', (s) => s.newyear],
-  ['valentin', 'Banc des amoureux', 'Check-in le 14 février', 'argent', (s) => s.valentine],
-  ['halloween', 'Banc hanté', 'Check-in le 31 octobre', 'argent', (s) => s.halloween],
+  B('matinal', 'bronze', (s) => s.early, () => t('bd_hours', { a: hour(4), b: hour(6) })),
+  B('noctambule', 'bronze', (s) => s.night, () => t('bd_hours', { a: hour(0), b: hour(4) })),
+  B('dejeuner', 'bronze', (s) => s.noon, () => t('bd_hours', { a: hour(12), b: hour(13) })),
+  B('noel', 'argent', (s) => s.xmas, () => t('bd_date', { date: day(12, 25) })),
+  B('nouvel-an', 'argent', (s) => s.newyear, () => t('bd_date', { date: day(1, 1) })),
+  B('valentin', 'argent', (s) => s.valentine, () => t('bd_date', { date: day(2, 14) })),
+  B('halloween', 'argent', (s) => s.halloween, () => t('bd_date', { date: day(10, 31) })),
 ];
-const TIER_LABEL = { bronze: 'Bronze', argent: 'Argent', or: 'Or', legende: 'Légende' };
 
 // Paliers de niveau : les récompenses seront définies plus tard.
 const LEVEL_REWARDS = [5, 10, 20, 30, 50, 75, 100];
@@ -766,10 +770,10 @@ function checkBadges() {
   checkingBadges = true;
   const s = stats();
   let delay = 2700;
-  for (const [id, name, , tier, test] of BADGES) {
+  for (const [id, tier, test] of BADGES) {
     if (!S.seenBadges.includes(id) && test(s)) {
       S.seenBadges.push(id); save();
-      setTimeout(() => gain(BADGE_XP[tier], `Badge ${name}`), delay);
+      setTimeout(() => gain(BADGE_XP[tier], 'w_badge', { b: id }), delay);
       delay += 2700;
     }
   }
@@ -782,44 +786,40 @@ function showProfile() {
   const nextReward = LEVEL_REWARDS.find((n) => n > lvl);
   const got = BADGES.filter(([id]) => S.seenBadges.includes(id)).length;
   const tiers = ['legende', 'or', 'argent', 'bronze'];
+  const cur = window.I18N.lang;
   showSheet(`
-    <div class="row"><h2>Niveau ${lvl}</h2><button class="close" data-act="close" aria-label="Fermer">✕</button></div>
-    <p class="muted">${S.xp} XP · encore ${xpForLevel(lvl + 1) - S.xp} XP pour le niveau ${lvl + 1}${nextReward ? ` · récompense au niveau ${nextReward}` : ''}</p>
+    <div class="row"><h2>${t('level', { n: lvl })}</h2><button class="close" data-act="close" aria-label="${t('close')}">✕</button></div>
+    <p class="muted">${t('xp_line', { xp: num(S.xp), need: num(xpForLevel(lvl + 1) - S.xp), next: lvl + 1 })}${nextReward ? t('reward_at', { n: nextReward }) : ''}</p>
     <div class="stats">
-      <div class="stat"><b>${s.benches}</b><span>bancs</span></div>
-      <div class="stat"><b>${s.checkins}</b><span>check-ins</span></div>
-      <div class="stat"><b>${got}/${BADGES.length}</b><span>badges</span></div>
+      <div class="stat"><b>${num(s.benches)}</b><span>${t('s_benches')}</span></div>
+      <div class="stat"><b>${num(s.checkins)}</b><span>${t('s_checkins')}</span></div>
+      <div class="stat"><b>${got}/${BADGES.length}</b><span>${t('s_badges')}</span></div>
     </div>
-    <h3>Collection</h3>
-    <div class="collection">${RARITY_ORDER.filter((k) => k !== 'disparu').map((k) => { const r = RARITIES[k]; return `<div class="coll" style="background:${r.color};color:${r.text}"><b>${s.coll[k]}</b><span>${r.label}</span></div>`; }).join('')}</div>
-    <h3>Paliers</h3>
-    <div class="levels">${LEVEL_REWARDS.map((n) => `<div class="lvlstep ${lvl >= n ? 'got' : ''}"><b>${n}</b><span>${lvl >= n ? 'Atteint' : 'À venir'}</span></div>`).join('')}</div>
-    <p class="muted">Les récompenses des paliers arrivent bientôt.</p>
-    ${tiers.map((t) => `<h3>Badges ${TIER_LABEL[t]} · ${BADGE_XP[t]} XP</h3><div class="badges">${BADGES.filter((x) => x[3] === t).map(([id, name, desc]) => `<div class="badge tier-${t} ${S.seenBadges.includes(id) ? 'got' : ''}"><b>${name}</b><span>${desc}</span></div>`).join('')}</div>`).join('')}
-    <h3>Barème</h3>
-    <ul class="legend">${RARITY_ORDER.map((k) => `<li><span class="dot" style="background:${RARITIES[k].color}"></span>${RARITIES[k].label}<span>${k === 'disparu' ? `signaler : ${XP.missing} XP` : `1er passage : ${RARITIES[k].xp} XP`}</span></li>`).join('')}
-      <li><span class="dot" style="background:#e0812e"></span>Repasser sur un banc<span>${XP.again} XP par jour</span></li>
-      <li><span class="dot" style="background:#e0812e"></span>Ajouter un banc<span>${XP.add} XP</span></li>
-      <li><span class="dot" style="background:#e0812e"></span>Noter un banc<span>${XP.rate} XP</span></li></ul>
-    <h3>Dernières actions</h3>
-    ${S.log.length ? `<ul class="legend">${S.log.slice(0, 8).map((l) => `<li>${esc(l.what)}<span>+${l.xp} XP · ${new Date(l.t).toLocaleDateString('fr-FR')}</span></li>`).join('')}</ul>` : '<p class="muted">Rien pour l\'instant. Trouve un banc et assieds-toi !</p>'}
-    <p class="muted" style="margin-top:16px">Ta progression est gardée sur ce téléphone. Les comptes arrivent à l'étape suivante.</p>
+    <label class="lang">${t('language')}<select id="lang">${window.I18N.LANGS.map(([code, label]) => `<option value="${code}" ${code === cur ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+    <h3>${t('collection')}</h3>
+    <div class="collection">${RARITY_ORDER.filter((k) => k !== 'disparu').map((k) => { const r = RARITIES[k]; return `<div class="coll" style="background:${r.color};color:${r.text}"><b>${s.coll[k]}</b><span>${rLabel(k)}</span></div>`; }).join('')}</div>
+    <h3>${t('milestones')}</h3>
+    <div class="levels">${LEVEL_REWARDS.map((n) => `<div class="lvlstep ${lvl >= n ? 'got' : ''}"><b>${n}</b><span>${lvl >= n ? t('reached') : t('upcoming')}</span></div>`).join('')}</div>
+    <p class="muted">${t('rewards_soon')}</p>
+    ${tiers.map((tr) => `<h3>${t('badges_tier', { tier: t('tier_' + tr), xp: BADGE_XP[tr] })}</h3><div class="badges">${BADGES.filter((x) => x[1] === tr).map(([id, , , desc]) => `<div class="badge tier-${tr} ${S.seenBadges.includes(id) ? 'got' : ''}"><b>${esc(badgeName(id))}</b><span>${esc(desc())}</span></div>`).join('')}</div>`).join('')}
+    <h3>${t('scale')}</h3>
+    <ul class="legend">${RARITY_ORDER.map((k) => `<li><span class="dot" style="background:${RARITIES[k].color}"></span>${rLabel(k)}<span>${k === 'disparu' ? t('report_xp', { xp: XP.missing }) : t('first_pass', { xp: RARITIES[k].xp })}</span></li>`).join('')}
+      <li><span class="dot" style="background:#e0812e"></span>${t('again_line')}<span>${t('per_day', { xp: XP.again })}</span></li>
+      <li><span class="dot" style="background:#e0812e"></span>${t('add_line')}<span>${XP.add} XP</span></li>
+      <li><span class="dot" style="background:#e0812e"></span>${t('rate_line')}<span>${XP.rate} XP</span></li></ul>
+    <h3>${t('last_actions')}</h3>
+    ${S.log.length ? `<ul class="legend">${S.log.slice(0, 8).map((l) => `<li>${esc(logText(l))}<span>+${l.xp} XP · ${new Date(l.t).toLocaleDateString(window.I18N.locale())}</span></li>`).join('')}</ul>` : `<p class="muted">${t('nothing_yet')}</p>`}
+    <p class="muted" style="margin-top:16px">${t('local_note')}</p>
   `);
+  $('#lang').onchange = (e) => { window.I18N.setLang(e.target.value); renderHud(); showProfile(); };
 }
 
 function showLegend() {
   selected = null; redraw();
   showSheet(`
-    <div class="row"><h2>Raretés</h2><button class="close" data-act="close" aria-label="Fermer">✕</button></div>
-    <ul class="legend">
-      <li><span class="dot" style="background:#ffffff"></span>Classique<span>banc ordinaire</span></li>
-      <li><span class="dot" style="background:#e53935"></span>Galère<span>accès ≤ 2</span></li>
-      <li><span class="dot" style="background:#1e88e5"></span>Panorama<span>vue ≥ 4</span></li>
-      <li><span class="dot" style="background:#f9a825"></span>Expédition<span>vue ≥ 4 et accès ≤ 2</span></li>
-      <li><span class="dot" style="background:#8e24aa"></span>Platinium<span>vue ≥ 4 et randonnée/extrême</span></li>
-      <li><span class="dot" style="background:#111111"></span>Disparu<span>signalé disparu</span></li>
-    </ul>
-    <p class="muted" style="margin-top:12px">Assieds-toi à moins de ${CHECKIN_RADIUS} m d'un banc pour faire un check-in. Ensuite, tu peux le noter, le décrire et le photographier. Un contour foncé = banc déjà visité.</p>
+    <div class="row"><h2>${t('rarities')}</h2><button class="close" data-act="close" aria-label="${t('close')}">✕</button></div>
+    <ul class="legend">${RARITY_ORDER.map((k) => `<li><span class="dot" style="background:${RARITIES[k].color}"></span>${rLabel(k)}<span>${t('l_' + k)}</span></li>`).join('')}</ul>
+    <p class="muted" style="margin-top:12px">${t('legend_help', { m: CHECKIN_RADIUS })}</p>
   `);
 }
 
@@ -833,7 +833,7 @@ function showReminder() {
   const best = pool.filter((b) => distance(from, b) < 3000).sort((a, b) => scoreOf(b) - scoreOf(a))[0];
   if (!best) return;
   const box = $('#banner');
-  box.innerHTML = `Ça fait ${days} jours sans banc ! Le meilleur banc pas encore visité près de toi : <b>${esc(best.name || RARITIES[rarityOf(best)].label)}</b>${me ? ` à ${fmtDist(distance(me, best))}` : ''}.<br><button data-go>Y aller</button><button data-x>Plus tard</button>`;
+  box.innerHTML = `${t('reminder', { d: days, name: esc(benchTitle(best)), dist: me ? t('rem_at', { d: fmtDist(distance(me, best)) }) : '' })}<br><button data-go>${t('go')}</button><button data-x>${t('later')}</button>`;
   box.hidden = false;
   box.querySelector('[data-go]').onclick = () => { box.hidden = true; map.setView([best.lat, best.lon], 17); openBench(best.id); };
   box.querySelector('[data-x]').onclick = () => { box.hidden = true; };
@@ -843,7 +843,7 @@ function showReminder() {
 function renderHud() {
   const lvl = levelOf(S.xp), lo = xpForLevel(lvl), hi = xpForLevel(lvl + 1);
   $('#hud-level').textContent = lvl;
-  $('#hud-xp').textContent = `${S.xp} XP · niveau ${lvl + 1} à ${hi}`;
+  $('#hud-xp').textContent = t('hud_xp', { xp: num(S.xp), next: lvl + 1, at: num(hi) });
   $('#hud-xpfill').style.width = `${Math.round(((S.xp - lo) / (hi - lo)) * 100)}%`;
 }
 $('#hud-profile').onclick = showProfile;
@@ -851,16 +851,17 @@ $('#btn-legend').onclick = showLegend;
 $('#btn-top').onclick = showTop;
 $('#btn-add').onclick = addBench;
 $('#btn-locate').onclick = () => {
-  if (!me) { startGps(); toast('Recherche de ta position…'); return; }
+  if (!me) { startGps(); toast(t('locating')); return; }
   follow = true; map.setView([me.lat, me.lon], Math.max(map.getZoom(), 17));
 };
 map.on('dragstart', () => { follow = false; });
 
+window.I18N.applyDocument();
 renderHud();
 if (S.lastActive && Date.now() - S.lastActive > REMINDER_DAYS * 864e5) pendingReminder = true;
 if (!S.lastActive) S.lastActive = Date.now(), save();
 startGps();
-status('Chargement des bancs…');
+status(t('loading'));
 loadVisible();
 setTimeout(runIso, 5000);
 })();

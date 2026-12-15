@@ -108,3 +108,10 @@ form.edit input[type=range] { width: 100%; height: 36px; accent-color: var(--woo
 .badge.got.tier-or { background: #fdf3d6; border-color: #d4a017; }
 .badge.got.tier-legende { background: #f1e4f7; border-color: #8e24aa; }
 .hint { background: #fdf0e3; border-left: 4px solid var(--wood); border-radius: 10px; padding: 10px 12px; font-size: 14px; margin: 4px 0 8px; }
+.lang { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 12px 0 4px; font-weight: 700; font-size: 14px; }
+.lang select { font-size: 16px; padding: 9px 10px; border-radius: 10px; border: 1.5px solid var(--line); background: #fff; color: var(--ink); min-height: 44px; }
+[dir=rtl] #fabs { right: auto; left: 12px; }
+[dir=rtl] .hint { border-left: 0; border-right: 4px solid var(--wood); }
+[dir=rtl] .legend li span:last-child { margin-left: 0; margin-right: auto; }
+[dir=rtl] .list button .score { margin-left: 0; margin-right: auto; }
+[dir=rtl] .list button, [dir=rtl] #hud-profile { text-align: right; }

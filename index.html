@@ -14,13 +14,13 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
-<div id="map" aria-label="Carte des bancs"></div>
+<div id="map" data-i18n-aria="aria_map" aria-label="Carte des bancs"></div>
 
 <header id="hud">
-  <button id="hud-profile" class="hud-card" aria-label="Mon profil">
+  <button id="hud-profile" data-i18n-aria="aria_profile" class="hud-card" aria-label="Mon profil">
     <span class="lvl" id="hud-level">1</span>
     <span class="hud-text">
       <strong>Banco</strong>
@@ -32,10 +32,10 @@
 </header>
 
 <div id="fabs">
-  <button class="fab" id="btn-legend" aria-label="Légende des raretés">?</button>
-  <button class="fab" id="btn-top" aria-label="Classement des bancs">🏆</button>
-  <button class="fab" id="btn-add" aria-label="Ajouter un banc ici">+</button>
-  <button class="fab" id="btn-locate" aria-label="Me localiser">◎</button>
+  <button class="fab" id="btn-legend" data-i18n-aria="aria_legend" aria-label="Légende des raretés">?</button>
+  <button class="fab" id="btn-top" data-i18n-aria="aria_top" aria-label="Classement des bancs">🏆</button>
+  <button class="fab" id="btn-add" data-i18n-aria="aria_add" aria-label="Ajouter un banc ici">+</button>
+  <button class="fab" id="btn-locate" data-i18n-aria="aria_locate" aria-label="Me localiser">◎</button>
 </div>
 
 <div id="banner" hidden></div>
@@ -45,6 +45,7 @@
 <div id="toast" role="status" hidden></div>
 
 <script src="vendor/leaflet.js"></script>
-<script src="app.js?v=4"></script>
+<script src="i18n.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
