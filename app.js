@@ -70,15 +70,46 @@ function logText(l) {
   const p = l.p || {};
   return t(l.k, { r: p.r ? rLabel(p.r) : '', name: p.b ? badgeName(p.b) : '' });
 }
+// ---------------------------------------------------------------- Compte (Supabase)
+// Seule la clé publique est dans l'app : toute la sécurité est côté base (voir supabase/schema.sql).
+const CFG = window.BANCO_CONFIG || {};
+const sb = CFG.supabaseUrl && CFG.supabaseAnonKey && window.supabase
+  ? window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } })
+  : null;
+let session = null;
+let account = null; // { pseudo, xp, badges[] } tel que renvoyé par le serveur
+const online = () => !!(sb && session && account);
+const ERRORS = ['too_far', 'already_today', 'gps_inaccurate', 'too_fast', 'rate_limited', 'bench_exists', 'sit_first', 'pseudo_taken', 'bad_pseudo', 'bench_missing'];
+function errText(e) {
+  const msg = String((e && (e.message || e.error_description)) || e || '');
+  const code = ERRORS.find((c) => msg.includes(c));
+  if (code) return t('e_' + code);
+  if (/fetch|network|Load failed/i.test(msg)) return t('e_network');
+  if (/token|otp|expired|invalid/i.test(msg)) return t('e_code');
+  return t('e_generic');
+}
+async function rpc(name, args) {
+  const { data, error } = await sb.rpc(name, args || {});
+  if (error) throw error;
+  return data;
+}
+async function loadAccount() {
+  if (!sb || !session) { account = null; renderHud(); return; }
+  try { account = await rpc('my_profile'); } catch (e) { account = null; }
+  renderHud();
+  if (account) checkBadges();
+}
+const curXp = () => (online() ? account.xp : S.xp);
+
 function gain(xp, k, p) {
   if (!xp) return;
-  const before = levelOf(S.xp);
-  S.xp += xp;
+  const before = levelOf(curXp());
+  if (online()) account.xp += xp; else S.xp += xp;
   const entry = { t: Date.now(), xp, k, p };
   S.log.unshift(entry);
   S.log = S.log.slice(0, 100);
   save();
-  const after = levelOf(S.xp);
+  const after = levelOf(curXp());
   toast(after > before ? t('level_up', { xp, lvl: after }) : t('gain', { xp, what: logText(entry) }), true);
   renderHud();
   checkBadges();
@@ -229,15 +260,27 @@ async function loadPrebuilt(zone) {
 }
 
 // Banc complet = données OSM + ce que le joueur a ajouté ou corrigé.
+// Bancs décrits ou ajoutés par les joueurs (serveur), par-dessus les données OSM.
+const community = new Map();
+async function loadCommunity(bounds) {
+  if (!sb) return;
+  const [s, w, n, e] = [bounds.getSouth(), bounds.getWest(), bounds.getNorth(), bounds.getEast()];
+  if (n - s > 1 || e - w > 1) return;
+  try {
+    const rows = await rpc('benches_in_bbox', { s, w, n, e });
+    for (const r of rows) community.set(r.id, { id: r.id, lat: r.lat, lon: r.lon, name: r.name, type: r.type, view: r.view, access: r.access, extreme: r.extreme, missing: r.missing, described: r.described });
+  } catch (err) { /* hors ligne : on garde les données locales */ }
+}
 function bench(id) {
-  const base = osm.get(id) || S.added.find((b) => b.id === id);
+  const base = osm.get(id) || community.get(id) || S.added.find((b) => b.id === id);
   if (!base) return null;
-  const b = Object.assign({ view: 3, access: 3, extreme: false, missing: false }, base, S.edits[id] || {});
+  const c = community.get(id);
+  const b = Object.assign({ view: 3, access: 3, extreme: false, missing: false }, base, c && c.described ? c : {}, c && c.missing ? { missing: true } : {}, S.edits[id] || {});
   if (S.reported[id]) b.missing = true;
   return b;
 }
 function allBenches() {
-  const ids = new Set([...osm.keys(), ...S.added.map((b) => b.id)]);
+  const ids = new Set([...osm.keys(), ...community.keys(), ...S.added.map((b) => b.id)]);
   return [...ids].map(bench);
 }
 
@@ -337,7 +380,7 @@ async function loadVisible() {
 async function loadVisibleOnce() {
   if (map.getZoom() < MIN_ZOOM_BENCHES) { redraw(); return; }
   const b = map.getBounds();
-  await loadZonesFor(b);
+  await Promise.all([loadZonesFor(b), loadCommunity(b.pad(0.2))]);
   const keys = new Set();
   for (let lat = b.getSouth(); lat < b.getNorth() + CELL; lat += CELL)
     for (let lon = b.getWest(); lon < b.getEast() + CELL; lon += CELL)
@@ -431,7 +474,7 @@ async function openBench(id, keepScroll = false) {
   else action = `<button class="btn btn-main" disabled>${d == null ? t('need_loc') : t('get_closer', { d: fmtDist(d - CHECKIN_RADIUS) })}</button>`;
 
   const canRate = visits.length > 0;
-  const described = !!S.edits[id] || id.startsWith('me/');
+  const described = !!S.edits[id] || id.startsWith('me/') || id.startsWith('u/') || !!(community.get(id) && community.get(id).described);
   const starsOr = (n) => (described ? stars(n) : t('to_rate'));
   const title = benchTitle(b);
   const intro = described ? '' : `<div class="hint">${t('hint')}</div>`;
@@ -439,7 +482,7 @@ async function openBench(id, keepScroll = false) {
     place,
     d == null ? (place ? '' : t('dist_unknown')) : t('at_dist', { d: fmtDist(d) }),
     visits.length === 1 ? t('visits_one') : visits.length > 1 ? t('visits_many', { n: visits.length }) : '',
-    id.startsWith('me/') ? t('added_by_you') : '',
+    id.startsWith('me/') || S.added.some((x) => x.id === id) ? t('added_by_you') : '',
   ].filter(Boolean).join(' · ');
   showSheet(`
     <div class="row">
@@ -497,9 +540,19 @@ sheet.addEventListener('click', (e) => {
   if (act === 'back') return openBench(id);
 });
 
-function checkIn(id) {
+let busy = false;
+async function checkIn(id) {
   const b = bench(id);
   if (!me || distance(me, b) > CHECKIN_RADIUS) { toast(t('too_far')); return openBench(id); }
+  if (busy) return;
+  let serverXp = null;
+  if (online() && !id.startsWith('me/')) {
+    busy = true;
+    try {
+      const r = await rpc('check_in', { p_bench: id, p_lat: me.lat, p_lon: me.lon, p_acc: me.acc, p_bench_lat: b.lat, p_bench_lon: b.lon });
+      serverXp = r.xp;
+    } catch (e) { toast(errText(e)); return; } finally { busy = false; }
+  }
   const first = !visited(id);
   (S.visits[id] = S.visits[id] || []).push(Date.now());
   if (first) S.caught[id] = rarityOf(b);
@@ -507,8 +560,9 @@ function checkIn(id) {
   save();
   const rec = { id, t: Date.now(), lat: b.lat, lon: b.lon };
   S.checks.push(rec); save();
-  if (first) gain(RARITIES[rarityOf(b)].xp, 'w_checkin', { r: rarityOf(b) });
-  else gain(XP.again, 'w_again');
+  const xp = serverXp != null ? serverXp : first ? RARITIES[rarityOf(b)].xp : XP.again;
+  if (first) gain(xp, 'w_checkin', { r: rarityOf(b) });
+  else gain(xp, 'w_again');
   redraw();
   openBench(id);
   enrich(rec);
@@ -551,19 +605,26 @@ async function runIso() {
   if (S.isoTodo.length) setTimeout(runIso, 30000);
 }
 
-function rate(id, n) {
+async function rate(id, n) {
   if (!visited(id)) return;
-  const first = !S.ratings[id];
+  let xp = S.ratings[id] ? 0 : XP.rate;
+  if (online() && !id.startsWith('me/')) {
+    try { xp = (await rpc('rate_bench', { p_bench: id, p_stars: n })).xp; } catch (e) { return toast(errText(e)); }
+  }
   S.ratings[id] = n; save();
-  if (first) gain(XP.rate, 'w_rate'); else toast(t('rating_updated'));
+  if (xp) gain(xp, 'w_rate'); else toast(t('rating_updated'));
   openBench(id, true);
 }
 
-function reportMissing(id) {
+async function reportMissing(id) {
   const b = bench(id);
   if (!me || distance(me, b) > CHECKIN_RADIUS) return toast(t('go_to_report'));
+  let xp = XP.missing;
+  if (online() && !id.startsWith('me/')) {
+    try { xp = (await rpc('report_missing', { p_bench: id, p_lat: me.lat, p_lon: me.lon, p_acc: me.acc })).xp; } catch (e) { return toast(errText(e)); }
+  }
   S.reported[id] = true; S.lastActive = Date.now(); save();
-  gain(XP.missing, 'w_report');
+  gain(xp, 'w_report');
   redraw(); openBench(id);
 }
 
@@ -598,7 +659,12 @@ function wireForm(onSubmit) {
 function editBench(id) {
   const b = bench(id);
   showSheet(`<div class="row"><h2>${t('describe_title')}</h2><button class="close" data-act="back" aria-label="${t('back')}">✕</button></div>${benchForm(b, t('save_btn'))}`);
-  wireForm((v) => {
+  wireForm(async (v) => {
+    if (online() && !id.startsWith('me/')) {
+      try { await rpc('describe_bench', { p_bench: id, p_name: v.name || '', p_type: v.type, p_view: v.view, p_access: v.access, p_extreme: v.extreme }); }
+      catch (e) { return toast(errText(e)); }
+      community.set(id, Object.assign({}, bench(id), v, { described: true }));
+    }
     S.edits[id] = Object.assign({}, S.edits[id], v); save();
     toast(t('updated')); redraw(); openBench(id); checkBadges();
   });
@@ -611,15 +677,22 @@ function addBench() {
   if (near) { toast(t('already_here')); return openBench(near.id); }
   selected = null;
   showSheet(`<div class="row"><h2>${t('new_here')}</h2><button class="close" data-act="close" aria-label="${t('close')}">✕</button></div><p class="muted">${t('new_pos', { xp: XP.add })}</p>${benchForm({ view: 3, access: 3, extreme: false }, t('add_btn'))}`);
-  wireForm((v) => {
-    const b = Object.assign({ id: `me/${Date.now()}`, lat: +me.lat.toFixed(6), lon: +me.lon.toFixed(6) }, v);
+  wireForm(async (v) => {
+    let newId = `me/${Date.now()}`, xp = XP.add;
+    if (online()) {
+      try {
+        const r = await rpc('add_bench', { p_lat: me.lat, p_lon: me.lon, p_acc: me.acc, p_name: v.name || '', p_type: v.type, p_view: v.view, p_access: v.access, p_extreme: v.extreme });
+        newId = r.id; xp = r.xp;
+      } catch (e) { return toast(errText(e)); }
+    }
+    const b = Object.assign({ id: newId, lat: +me.lat.toFixed(6), lon: +me.lon.toFixed(6) }, v);
     S.added.push(b);
     (S.visits[b.id] = []).push(Date.now()); // l'ajouter, c'est s'y asseoir
     S.caught[b.id] = rarityOf(b);
     const rec = { id: b.id, t: Date.now(), lat: b.lat, lon: b.lon };
     S.checks.push(rec);
     S.lastActive = Date.now(); save();
-    gain(XP.add, 'w_add');
+    gain(xp, 'w_add');
     redraw(); openBench(b.id);
     enrich(rec);
     queueIso({ id: b.id, lat: b.lat, lon: b.lon, self: false });
@@ -765,13 +838,24 @@ const BADGES = [
 const LEVEL_REWARDS = [5, 10, 20, 30, 50, 75, 100];
 
 let checkingBadges = false;
+const hasBadge = (id) => S.seenBadges.includes(id) || (online() && account.badges.includes(id));
 function checkBadges() {
   if (checkingBadges) return;
   checkingBadges = true;
   const s = stats();
   let delay = 2700;
   for (const [id, tier, test] of BADGES) {
-    if (!S.seenBadges.includes(id) && test(s)) {
+    if (online()) {
+      // Connecté : le serveur fixe l'XP du badge et refuse les doublons.
+      if (!account.badges.includes(id) && test(s)) {
+        account.badges.push(id);
+        if (!S.seenBadges.includes(id)) { S.seenBadges.push(id); save(); }
+        const wait = delay; delay += 2700;
+        rpc('claim_badge', { p_badge: id })
+          .then((r) => { if (r && r.xp) setTimeout(() => gain(r.xp, 'w_badge', { b: id }), wait); })
+          .catch(() => { account.badges = account.badges.filter((x) => x !== id); });
+      }
+    } else if (!S.seenBadges.includes(id) && test(s)) {
       S.seenBadges.push(id); save();
       setTimeout(() => gain(BADGE_XP[tier], 'w_badge', { b: id }), delay);
       delay += 2700;
@@ -780,28 +864,99 @@ function checkBadges() {
   checkingBadges = false;
 }
 
+// ---------------------------------------------------------------- Compte : connexion par code e-mail
+let pendingEmail = '';
+function accountHtml() {
+  if (!sb) return '';
+  if (!session) {
+    return `<h3>${t('acc_title')}</h3><p class="muted">${t('acc_why')}</p>
+      <div class="acc">${pendingEmail
+        ? `<p class="muted">${t('code_sent', { email: esc(pendingEmail) })}</p>
+           <input id="acc-code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="${t('code_ph')}">
+           <button class="primary" data-acc="verify">${t('verify')}</button>`
+        : `<input id="acc-email" type="email" autocomplete="email" maxlength="254" placeholder="${t('email_ph')}">
+           <button class="primary" data-acc="send">${t('send_code')}</button>`}</div>
+      <p class="muted">${t('privacy')}</p>`;
+  }
+  const email = (session.user && session.user.email) || '';
+  return `<h3>${t('acc_title')}</h3>
+    <p class="muted">${t('signed_as', { email: esc(email) })}${account ? ` · ${num(account.xp)} XP (${t('account_xp')})` : ''}</p>
+    <div class="acc"><label>${t('pseudo')}<input id="acc-pseudo" maxlength="20" placeholder="${t('pseudo_ph')}" value="${esc((account && account.pseudo) || '')}"></label>
+      <button data-acc="pseudo">${t('save_pseudo')}</button></div>
+    <div class="acc"><button data-acc="ranking">${t('ranking')}</button><button data-acc="out">${t('sign_out')}</button></div>
+    <p class="muted">${t('privacy')}</p>
+    <div class="acc"><button class="danger" data-acc="delete">${t('delete_acc')}</button></div>
+    <div id="acc-del" hidden><p class="muted">${t('delete_confirm')}</p><button class="danger" data-acc="delete-yes">${t('delete_yes')}</button></div>`;
+}
+let accBusy = false;
+async function accountAction(act) {
+  if (accBusy) return;
+  accBusy = true;
+  try {
+    if (act === 'send') {
+      const email = ($('#acc-email').value || '').trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('invalid email');
+      const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo: location.origin + location.pathname } });
+      if (error) throw error;
+      pendingEmail = email; showProfile();
+    } else if (act === 'verify') {
+      const token = ($('#acc-code').value || '').replace(/\s/g, '');
+      const { data, error } = await sb.auth.verifyOtp({ email: pendingEmail, token, type: 'email' });
+      if (error) throw error;
+      pendingEmail = ''; session = data.session; await loadAccount(); showProfile();
+    } else if (act === 'pseudo') {
+      const p = ($('#acc-pseudo').value || '').trim();
+      await rpc('set_pseudo', { p_pseudo: p });
+      account.pseudo = p; toast(t('pseudo_saved'));
+    } else if (act === 'ranking') {
+      accBusy = false; return showRanking();
+    } else if (act === 'out') {
+      await sb.auth.signOut(); session = null; account = null; renderHud(); showProfile();
+    } else if (act === 'delete') {
+      $('#acc-del').hidden = false;
+    } else if (act === 'delete-yes') {
+      await rpc('delete_my_account');
+      await sb.auth.signOut().catch(() => {});
+      session = null; account = null; renderHud(); toast(t('deleted')); showProfile();
+    }
+  } catch (e) {
+    toast(act === 'send' && /invalid email/.test(String(e.message)) ? t('email_ph') : errText(e));
+  } finally { accBusy = false; }
+}
+async function showRanking() {
+  selected = null; redraw();
+  let rows = [];
+  try { rows = await rpc('leaderboard'); } catch (e) { toast(errText(e)); return; }
+  const mine = account && account.pseudo;
+  showSheet(`
+    <div class="row"><h2>${t('ranking')}</h2><button class="close" data-act="close" aria-label="${t('close')}">✕</button></div>
+    ${rows && rows.length ? `<ol class="ranking">${rows.map((r) => `<li class="${r.pseudo === mine ? 'me' : ''}"><b>${esc(r.pseudo)}</b><span>${num(r.xp)} XP · ${t('level', { n: levelOf(r.xp) })}</span></li>`).join('')}</ol>` : `<p class="muted">${t('no_ranking')}</p>`}
+  `);
+}
+
 function showProfile() {
   selected = null; redraw();
-  const s = stats(), lvl = levelOf(S.xp);
+  const s = stats(), xp = curXp(), lvl = levelOf(xp);
   const nextReward = LEVEL_REWARDS.find((n) => n > lvl);
-  const got = BADGES.filter(([id]) => S.seenBadges.includes(id)).length;
+  const got = BADGES.filter(([id]) => hasBadge(id)).length;
   const tiers = ['legende', 'or', 'argent', 'bronze'];
   const cur = window.I18N.lang;
   showSheet(`
     <div class="row"><h2>${t('level', { n: lvl })}</h2><button class="close" data-act="close" aria-label="${t('close')}">✕</button></div>
-    <p class="muted">${t('xp_line', { xp: num(S.xp), need: num(xpForLevel(lvl + 1) - S.xp), next: lvl + 1 })}${nextReward ? t('reward_at', { n: nextReward }) : ''}</p>
+    <p class="muted">${t('xp_line', { xp: num(xp), need: num(xpForLevel(lvl + 1) - xp), next: lvl + 1 })}${nextReward ? t('reward_at', { n: nextReward }) : ''}</p>
     <div class="stats">
       <div class="stat"><b>${num(s.benches)}</b><span>${t('s_benches')}</span></div>
       <div class="stat"><b>${num(s.checkins)}</b><span>${t('s_checkins')}</span></div>
       <div class="stat"><b>${got}/${BADGES.length}</b><span>${t('s_badges')}</span></div>
     </div>
+    ${accountHtml()}
     <label class="lang">${t('language')}<select id="lang">${window.I18N.LANGS.map(([code, label]) => `<option value="${code}" ${code === cur ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
     <h3>${t('collection')}</h3>
     <div class="collection">${RARITY_ORDER.filter((k) => k !== 'disparu').map((k) => { const r = RARITIES[k]; return `<div class="coll" style="background:${r.color};color:${r.text}"><b>${s.coll[k]}</b><span>${rLabel(k)}</span></div>`; }).join('')}</div>
     <h3>${t('milestones')}</h3>
     <div class="levels">${LEVEL_REWARDS.map((n) => `<div class="lvlstep ${lvl >= n ? 'got' : ''}"><b>${n}</b><span>${lvl >= n ? t('reached') : t('upcoming')}</span></div>`).join('')}</div>
     <p class="muted">${t('rewards_soon')}</p>
-    ${tiers.map((tr) => `<h3>${t('badges_tier', { tier: t('tier_' + tr), xp: BADGE_XP[tr] })}</h3><div class="badges">${BADGES.filter((x) => x[1] === tr).map(([id, , , desc]) => `<div class="badge tier-${tr} ${S.seenBadges.includes(id) ? 'got' : ''}"><b>${esc(badgeName(id))}</b><span>${esc(desc())}</span></div>`).join('')}</div>`).join('')}
+    ${tiers.map((tr) => `<h3>${t('badges_tier', { tier: t('tier_' + tr), xp: BADGE_XP[tr] })}</h3><div class="badges">${BADGES.filter((x) => x[1] === tr).map(([id, , , desc]) => `<div class="badge tier-${tr} ${hasBadge(id) ? 'got' : ''}"><b>${esc(badgeName(id))}</b><span>${esc(desc())}</span></div>`).join('')}</div>`).join('')}
     <h3>${t('scale')}</h3>
     <ul class="legend">${RARITY_ORDER.map((k) => `<li><span class="dot" style="background:${RARITIES[k].color}"></span>${rLabel(k)}<span>${k === 'disparu' ? t('report_xp', { xp: XP.missing }) : t('first_pass', { xp: RARITIES[k].xp })}</span></li>`).join('')}
       <li><span class="dot" style="background:#e0812e"></span>${t('again_line')}<span>${t('per_day', { xp: XP.again })}</span></li>
@@ -809,8 +964,9 @@ function showProfile() {
       <li><span class="dot" style="background:#e0812e"></span>${t('rate_line')}<span>${XP.rate} XP</span></li></ul>
     <h3>${t('last_actions')}</h3>
     ${S.log.length ? `<ul class="legend">${S.log.slice(0, 8).map((l) => `<li>${esc(logText(l))}<span>+${l.xp} XP · ${new Date(l.t).toLocaleDateString(window.I18N.locale())}</span></li>`).join('')}</ul>` : `<p class="muted">${t('nothing_yet')}</p>`}
-    <p class="muted" style="margin-top:16px">${t('local_note')}</p>
+    ${online() ? '' : `<p class="muted" style="margin-top:16px">${t('local_note')}</p>`}
   `);
+  document.querySelectorAll('[data-acc]').forEach((el) => { el.onclick = () => accountAction(el.dataset.acc); });
   $('#lang').onchange = (e) => { window.I18N.setLang(e.target.value); renderHud(); showProfile(); };
 }
 
@@ -841,10 +997,10 @@ function showReminder() {
 
 // ---------------------------------------------------------------- Interface
 function renderHud() {
-  const lvl = levelOf(S.xp), lo = xpForLevel(lvl), hi = xpForLevel(lvl + 1);
+  const xp = curXp(), lvl = levelOf(xp), lo = xpForLevel(lvl), hi = xpForLevel(lvl + 1);
   $('#hud-level').textContent = lvl;
-  $('#hud-xp').textContent = t('hud_xp', { xp: num(S.xp), next: lvl + 1, at: num(hi) });
-  $('#hud-xpfill').style.width = `${Math.round(((S.xp - lo) / (hi - lo)) * 100)}%`;
+  $('#hud-xp').textContent = t('hud_xp', { xp: num(xp), next: lvl + 1, at: num(hi) });
+  $('#hud-xpfill').style.width = `${Math.round(((xp - lo) / (hi - lo)) * 100)}%`;
 }
 $('#hud-profile').onclick = showProfile;
 $('#btn-legend').onclick = showLegend;
@@ -864,4 +1020,12 @@ startGps();
 status(t('loading'));
 loadVisible();
 setTimeout(runIso, 5000);
+if (sb) {
+  sb.auth.getSession().then(({ data }) => { session = data.session; loadAccount(); });
+  sb.auth.onAuthStateChange((_ev, s2) => {
+    const changed = (s2 && s2.user && s2.user.id) !== (session && session.user && session.user.id);
+    session = s2;
+    if (changed) setTimeout(loadAccount, 0);
+  });
+}
 })();

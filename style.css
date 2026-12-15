@@ -115,3 +115,17 @@ form.edit input[type=range] { width: 100%; height: 36px; accent-color: var(--woo
 [dir=rtl] .legend li span:last-child { margin-left: 0; margin-right: auto; }
 [dir=rtl] .list button .score { margin-left: 0; margin-right: auto; }
 [dir=rtl] .list button, [dir=rtl] #hud-profile { text-align: right; }
+/* Compte */
+.acc { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin: 8px 0; }
+.acc label input { flex: none; }
+.acc label { flex: 1 1 180px; display: flex; flex-direction: column; font-weight: 700; font-size: 14px; }
+.acc input { flex: 1 1 180px; font-size: 16px; padding: 11px; border-radius: 10px; border: 1.5px solid var(--line); background: #fff; color: var(--ink); min-height: 44px; margin-top: 4px; }
+.acc button { min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1.5px solid var(--line); background: #fff; color: var(--pine); font-weight: 700; }
+.acc button.primary { background: var(--wood); border-color: var(--wood); color: #fff; }
+.acc button.danger, #acc-del button { min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1.5px solid #b3261e; background: #fff; color: #b3261e; font-weight: 700; }
+#acc-del button { background: #b3261e; color: #fff; }
+.ranking { padding-left: 28px; margin: 8px 0; }
+.ranking li { display: flex; justify-content: space-between; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.ranking li.me b { color: var(--wood); }
+.ranking li span { color: var(--muted); font-size: 14px; }
+[dir=rtl] .ranking { padding-left: 0; padding-right: 28px; }

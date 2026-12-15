@@ -518,6 +518,124 @@ const T = {
   },
 };
 
+
+// Compte, classement et erreurs du serveur.
+Object.assign(T.fr, {
+  acc_title: 'Compte', acc_why: 'Crée un compte pour sauvegarder ta progression, partager les bancs que tu décris et entrer au classement avec tes potes.',
+  email_ph: 'ton@email.com', send_code: 'Recevoir un code', code_sent: 'Code envoyé à {email}. Regarde tes e-mails (et les spams).',
+  code_ph: 'Code reçu par e-mail', verify: 'Valider', signed_as: 'Connecté : {email}', pseudo: 'Pseudo', pseudo_ph: '3 à 20 lettres ou chiffres',
+  save_pseudo: 'Choisir', pseudo_saved: 'Pseudo enregistré', ranking: 'Classement', no_ranking: 'Personne au classement pour l\'instant. Choisis un pseudo pour y entrer.',
+  sign_out: 'Se déconnecter', delete_acc: 'Supprimer mon compte', delete_confirm: 'Tout sera effacé : ton compte, tes check-ins, tes notes et tes badges. C\'est définitif.',
+  delete_yes: 'Oui, tout supprimer', deleted: 'Compte supprimé', account_xp: 'XP du compte, vérifiée par le serveur',
+  privacy: 'Données gardées : ton e-mail, ton pseudo, et pour chaque check-in le banc et l\'heure. Jamais ta position GPS.',
+  e_too_far: 'Trop loin du banc (50 m maximum)', e_already_today: 'Déjà assis ici aujourd\'hui', e_gps_inaccurate: 'GPS pas assez précis, attends un peu',
+  e_too_fast: 'Déplacement trop rapide depuis ton dernier banc', e_rate_limited: 'Trop d\'actions aujourd\'hui, reviens demain', e_bench_exists: 'Il y a déjà un banc ici',
+  e_sit_first: 'Assieds-toi d\'abord sur ce banc', e_pseudo_taken: 'Ce pseudo est déjà pris', e_bad_pseudo: 'Pseudo : 3 à 20 lettres, chiffres, point, tiret ou _',
+  e_bench_missing: 'Ce banc a disparu', e_network: 'Pas de connexion, réessaie', e_code: 'Code incorrect ou expiré', e_generic: 'Erreur, réessaie',
+});
+Object.assign(T.en, {
+  acc_title: 'Account', acc_why: 'Create an account to save your progress, share the benches you describe and join the ranking with your friends.',
+  email_ph: 'you@email.com', send_code: 'Get a code', code_sent: 'Code sent to {email}. Check your inbox (and spam).',
+  code_ph: 'Code from the email', verify: 'Confirm', signed_as: 'Signed in: {email}', pseudo: 'Nickname', pseudo_ph: '3 to 20 letters or digits',
+  save_pseudo: 'Set', pseudo_saved: 'Nickname saved', ranking: 'Ranking', no_ranking: 'Nobody in the ranking yet. Pick a nickname to join.',
+  sign_out: 'Sign out', delete_acc: 'Delete my account', delete_confirm: 'Everything will be erased: your account, check-ins, ratings and badges. This is permanent.',
+  delete_yes: 'Yes, delete everything', deleted: 'Account deleted', account_xp: 'Account XP, verified by the server',
+  privacy: 'Data kept: your email, your nickname, and for each check-in the bench and the time. Never your GPS position.',
+  e_too_far: 'Too far from the bench (50 m max)', e_already_today: 'Already sat here today', e_gps_inaccurate: 'GPS not accurate enough, wait a moment',
+  e_too_fast: 'Moving too fast since your last bench', e_rate_limited: 'Too many actions today, come back tomorrow', e_bench_exists: 'There is already a bench here',
+  e_sit_first: 'Sit on this bench first', e_pseudo_taken: 'This nickname is taken', e_bad_pseudo: 'Nickname: 3 to 20 letters, digits, dot, dash or _',
+  e_bench_missing: 'This bench is gone', e_network: 'No connection, try again', e_code: 'Wrong or expired code', e_generic: 'Error, try again',
+});
+Object.assign(T.zh, {
+  acc_title: '账号', acc_why: '创建账号以保存进度、分享你描述的长椅，并和朋友一起上排行榜。',
+  email_ph: 'you@email.com', send_code: '获取验证码', code_sent: '验证码已发送至 {email}。请查看邮箱（包括垃圾邮件）。',
+  code_ph: '邮件中的验证码', verify: '确认', signed_as: '已登录：{email}', pseudo: '昵称', pseudo_ph: '3 到 20 个字母或数字',
+  save_pseudo: '设置', pseudo_saved: '昵称已保存', ranking: '排行榜', no_ranking: '排行榜暂时没有人。设置昵称即可加入。',
+  sign_out: '退出登录', delete_acc: '删除我的账号', delete_confirm: '所有内容都将被删除：账号、签到、评分和徽章。此操作不可恢复。',
+  delete_yes: '是的，全部删除', deleted: '账号已删除', account_xp: '账号经验值，由服务器验证',
+  privacy: '保存的数据：你的邮箱、昵称，以及每次签到的长椅和时间。从不保存你的 GPS 位置。',
+  e_too_far: '离长椅太远（最多 50 米）', e_already_today: '今天已经坐过这里', e_gps_inaccurate: 'GPS 不够准确，请稍等',
+  e_too_fast: '距离上一张长椅移动太快', e_rate_limited: '今天操作太多，明天再来', e_bench_exists: '这里已经有一张长椅',
+  e_sit_first: '请先坐上这张长椅', e_pseudo_taken: '这个昵称已被使用', e_bad_pseudo: '昵称：3 到 20 个字母、数字、点、横线或 _',
+  e_bench_missing: '这张长椅已经消失', e_network: '没有网络，请重试', e_code: '验证码错误或已过期', e_generic: '出错了，请重试',
+});
+Object.assign(T.hi, {
+  acc_title: 'अकाउंट', acc_why: 'अपनी प्रगति सेव करने, अपनी बताई बेंच साझा करने और दोस्तों के साथ रैंकिंग में आने के लिए अकाउंट बनाएँ।',
+  email_ph: 'you@email.com', send_code: 'कोड पाएँ', code_sent: 'कोड {email} पर भेजा गया। अपना ईमेल (और स्पैम) देखें।',
+  code_ph: 'ईमेल में मिला कोड', verify: 'पुष्टि करें', signed_as: 'लॉग इन: {email}', pseudo: 'उपनाम', pseudo_ph: '3 से 20 अक्षर या अंक',
+  save_pseudo: 'चुनें', pseudo_saved: 'उपनाम सेव हुआ', ranking: 'रैंकिंग', no_ranking: 'अभी रैंकिंग में कोई नहीं। शामिल होने के लिए उपनाम चुनें।',
+  sign_out: 'लॉग आउट', delete_acc: 'मेरा अकाउंट हटाएँ', delete_confirm: 'सब कुछ मिट जाएगा: आपका अकाउंट, चेक-इन, रेटिंग और बैज। यह स्थायी है।',
+  delete_yes: 'हाँ, सब हटाएँ', deleted: 'अकाउंट हटाया गया', account_xp: 'अकाउंट XP, सर्वर द्वारा जाँचा गया',
+  privacy: 'रखा गया डेटा: आपका ईमेल, उपनाम, और हर चेक-इन की बेंच और समय। आपकी GPS लोकेशन कभी नहीं।',
+  e_too_far: 'बेंच से बहुत दूर (अधिकतम 50 मी)', e_already_today: 'आज यहाँ पहले ही बैठ चुके', e_gps_inaccurate: 'GPS पर्याप्त सटीक नहीं, थोड़ा रुकें',
+  e_too_fast: 'पिछली बेंच से बहुत तेज़ी से आए', e_rate_limited: 'आज बहुत सारी गतिविधियाँ, कल आइए', e_bench_exists: 'यहाँ पहले से एक बेंच है',
+  e_sit_first: 'पहले इस बेंच पर बैठें', e_pseudo_taken: 'यह उपनाम पहले से लिया गया है', e_bad_pseudo: 'उपनाम: 3 से 20 अक्षर, अंक, बिंदु, डैश या _',
+  e_bench_missing: 'यह बेंच गायब है', e_network: 'कनेक्शन नहीं, फिर कोशिश करें', e_code: 'कोड गलत या समाप्त', e_generic: 'त्रुटि, फिर कोशिश करें',
+});
+Object.assign(T.es, {
+  acc_title: 'Cuenta', acc_why: 'Crea una cuenta para guardar tu progreso, compartir los bancos que describes y entrar al ranking con tus amigos.',
+  email_ph: 'tu@email.com', send_code: 'Recibir un código', code_sent: 'Código enviado a {email}. Revisa tu correo (y el spam).',
+  code_ph: 'Código del correo', verify: 'Validar', signed_as: 'Conectado: {email}', pseudo: 'Apodo', pseudo_ph: '3 a 20 letras o números',
+  save_pseudo: 'Elegir', pseudo_saved: 'Apodo guardado', ranking: 'Ranking', no_ranking: 'Nadie en el ranking todavía. Elige un apodo para entrar.',
+  sign_out: 'Cerrar sesión', delete_acc: 'Eliminar mi cuenta', delete_confirm: 'Se borrará todo: tu cuenta, check-ins, notas e insignias. Es definitivo.',
+  delete_yes: 'Sí, borrar todo', deleted: 'Cuenta eliminada', account_xp: 'XP de la cuenta, verificada por el servidor',
+  privacy: 'Datos guardados: tu correo, tu apodo y, por cada check-in, el banco y la hora. Nunca tu posición GPS.',
+  e_too_far: 'Demasiado lejos del banco (50 m máx.)', e_already_today: 'Ya te sentaste aquí hoy', e_gps_inaccurate: 'GPS poco preciso, espera un poco',
+  e_too_fast: 'Te moviste demasiado rápido desde tu último banco', e_rate_limited: 'Demasiadas acciones hoy, vuelve mañana', e_bench_exists: 'Ya hay un banco aquí',
+  e_sit_first: 'Primero siéntate en este banco', e_pseudo_taken: 'Ese apodo ya está en uso', e_bad_pseudo: 'Apodo: 3 a 20 letras, números, punto, guion o _',
+  e_bench_missing: 'Este banco desapareció', e_network: 'Sin conexión, inténtalo de nuevo', e_code: 'Código incorrecto o caducado', e_generic: 'Error, inténtalo de nuevo',
+});
+Object.assign(T['pt-BR'], {
+  acc_title: 'Conta', acc_why: 'Crie uma conta para salvar seu progresso, compartilhar os bancos que você descreve e entrar no ranking com os amigos.',
+  email_ph: 'voce@email.com', send_code: 'Receber um código', code_sent: 'Código enviado para {email}. Veja seu e-mail (e o spam).',
+  code_ph: 'Código do e-mail', verify: 'Confirmar', signed_as: 'Conectado: {email}', pseudo: 'Apelido', pseudo_ph: '3 a 20 letras ou números',
+  save_pseudo: 'Escolher', pseudo_saved: 'Apelido salvo', ranking: 'Ranking', no_ranking: 'Ninguém no ranking ainda. Escolha um apelido para entrar.',
+  sign_out: 'Sair', delete_acc: 'Excluir minha conta', delete_confirm: 'Tudo será apagado: sua conta, check-ins, notas e selos. É definitivo.',
+  delete_yes: 'Sim, apagar tudo', deleted: 'Conta excluída', account_xp: 'XP da conta, verificado pelo servidor',
+  privacy: 'Dados guardados: seu e-mail, seu apelido e, para cada check-in, o banco e a hora. Nunca sua posição GPS.',
+  e_too_far: 'Longe demais do banco (máx. 50 m)', e_already_today: 'Você já sentou aqui hoje', e_gps_inaccurate: 'GPS impreciso, espere um pouco',
+  e_too_fast: 'Deslocamento rápido demais desde o último banco', e_rate_limited: 'Ações demais hoje, volte amanhã', e_bench_exists: 'Já existe um banco aqui',
+  e_sit_first: 'Sente neste banco primeiro', e_pseudo_taken: 'Esse apelido já está em uso', e_bad_pseudo: 'Apelido: 3 a 20 letras, números, ponto, hífen ou _',
+  e_bench_missing: 'Este banco sumiu', e_network: 'Sem conexão, tente de novo', e_code: 'Código errado ou expirado', e_generic: 'Erro, tente de novo',
+});
+Object.assign(T.ru, {
+  acc_title: 'Аккаунт', acc_why: 'Создайте аккаунт, чтобы сохранять прогресс, делиться описанными скамейками и попасть в рейтинг с друзьями.',
+  email_ph: 'you@email.com', send_code: 'Получить код', code_sent: 'Код отправлен на {email}. Проверьте почту (и спам).',
+  code_ph: 'Код из письма', verify: 'Подтвердить', signed_as: 'Вы вошли: {email}', pseudo: 'Ник', pseudo_ph: 'От 3 до 20 букв или цифр',
+  save_pseudo: 'Выбрать', pseudo_saved: 'Ник сохранён', ranking: 'Рейтинг', no_ranking: 'В рейтинге пока никого. Выберите ник, чтобы попасть туда.',
+  sign_out: 'Выйти', delete_acc: 'Удалить аккаунт', delete_confirm: 'Будет удалено всё: аккаунт, отметки, оценки и значки. Это навсегда.',
+  delete_yes: 'Да, удалить всё', deleted: 'Аккаунт удалён', account_xp: 'XP аккаунта, проверено сервером',
+  privacy: 'Мы храним: ваш e-mail, ник и для каждой отметки — скамейку и время. Никогда ваше GPS-местоположение.',
+  e_too_far: 'Слишком далеко от скамейки (макс. 50 м)', e_already_today: 'Сегодня вы уже здесь сидели', e_gps_inaccurate: 'GPS недостаточно точен, подождите',
+  e_too_fast: 'Слишком быстрое перемещение после прошлой скамейки', e_rate_limited: 'Слишком много действий сегодня, возвращайтесь завтра', e_bench_exists: 'Здесь уже есть скамейка',
+  e_sit_first: 'Сначала сядьте на эту скамейку', e_pseudo_taken: 'Этот ник занят', e_bad_pseudo: 'Ник: от 3 до 20 латинских букв, цифр, точки, дефиса или _',
+  e_bench_missing: 'Эта скамейка пропала', e_network: 'Нет соединения, попробуйте ещё раз', e_code: 'Неверный или просроченный код', e_generic: 'Ошибка, попробуйте ещё раз',
+});
+Object.assign(T.ar, {
+  acc_title: 'الحساب', acc_why: 'أنشئ حسابًا لحفظ تقدّمك ومشاركة المقاعد التي تصفها والدخول في الترتيب مع أصدقائك.',
+  email_ph: 'you@email.com', send_code: 'استلم رمزًا', code_sent: 'أُرسل الرمز إلى {email}. تفقّد بريدك (والرسائل غير المرغوبة).',
+  code_ph: 'الرمز من البريد', verify: 'تأكيد', signed_as: 'متصل: {email}', pseudo: 'الاسم المستعار', pseudo_ph: 'من 3 إلى 20 حرفًا لاتينيًا أو رقمًا',
+  save_pseudo: 'اختيار', pseudo_saved: 'تم حفظ الاسم المستعار', ranking: 'الترتيب', no_ranking: 'لا أحد في الترتيب بعد. اختر اسمًا مستعارًا للانضمام.',
+  sign_out: 'تسجيل الخروج', delete_acc: 'حذف حسابي', delete_confirm: 'سيُحذف كل شيء: حسابك وتسجيلاتك وتقييماتك وشاراتك. لا يمكن التراجع.',
+  delete_yes: 'نعم، احذف كل شيء', deleted: 'تم حذف الحساب', account_xp: 'نقاط الحساب، تحقّق منها الخادم',
+  privacy: 'البيانات المحفوظة: بريدك واسمك المستعار، ولكل تسجيل حضور المقعد والوقت. لا نحفظ موقعك أبدًا.',
+  e_too_far: 'أنت بعيد عن المقعد (50 م كحدّ أقصى)', e_already_today: 'جلست هنا اليوم بالفعل', e_gps_inaccurate: 'GPS غير دقيق بما يكفي، انتظر قليلًا',
+  e_too_fast: 'تنقّلت بسرعة كبيرة منذ آخر مقعد', e_rate_limited: 'إجراءات كثيرة اليوم، عُد غدًا', e_bench_exists: 'يوجد مقعد هنا بالفعل',
+  e_sit_first: 'اجلس على هذا المقعد أولًا', e_pseudo_taken: 'هذا الاسم مستخدم', e_bad_pseudo: 'الاسم: من 3 إلى 20 حرفًا لاتينيًا أو رقمًا أو . أو - أو _',
+  e_bench_missing: 'هذا المقعد اختفى', e_network: 'لا يوجد اتصال، حاول مجددًا', e_code: 'رمز خاطئ أو منتهي الصلاحية', e_generic: 'خطأ، حاول مجددًا',
+});
+Object.assign(T['ar-EG'], {
+  acc_why: 'اعمل حساب عشان تحفظ تقدّمك وتشارك الدكك اللي بتوصفها وتدخل الترتيب مع صحابك.',
+  send_code: 'ابعتلي كود', code_sent: 'الكود اتبعت على {email}. بص على الإيميل (والسبام).', code_ph: 'الكود اللي في الإيميل',
+  no_ranking: 'لسه محدش في الترتيب. اختار اسم عشان تدخل.', delete_acc: 'امسح حسابي',
+  delete_confirm: 'كل حاجة هتتمسح: حسابك والتشيك إن والتقييمات والشارات. مفيش رجوع.', delete_yes: 'أيوه، امسح كل حاجة', deleted: 'الحساب اتمسح',
+  privacy: 'اللي بنحتفظ بيه: الإيميل والاسم، ولكل تشيك إن الدكة والوقت. عمرنا ما بنحفظ مكانك.',
+  e_too_far: 'إنت بعيد عن الدكة (50 م بالكتير)', e_already_today: 'إنت قعدت هنا النهارده خلاص', e_gps_inaccurate: 'الـGPS مش مظبوط، استنى شوية',
+  e_too_fast: 'اتنقلت بسرعة أوي من آخر دكة', e_rate_limited: 'عملت حاجات كتير النهارده، تعالى بكره', e_bench_exists: 'فيه دكة هنا أصلًا',
+  e_sit_first: 'اقعد على الدكة دي الأول', e_pseudo_taken: 'الاسم ده متاخد', e_bench_missing: 'الدكة دي اختفت',
+  e_network: 'مفيش نت، جرّب تاني', e_code: 'الكود غلط أو خلص', e_generic: 'حصل خطأ، جرّب تاني',
+});
+
 function pickLang() {
   try { const saved = localStorage.getItem('banco.lang'); if (saved && T[saved]) return saved; } catch (e) { /* stockage indisponible */ }
   for (const l of navigator.languages || [navigator.language || 'en']) {
