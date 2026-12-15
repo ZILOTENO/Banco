@@ -674,5 +674,8 @@ function applyDocument() {
   for (const el of document.querySelectorAll('[data-i18n-aria]')) el.setAttribute('aria-label', t(el.dataset.i18nAria));
 }
 
+// Nom de banc refusé (lien, adresse) : les autres langues retombent sur l'anglais.
+Object.assign(T.fr, { e_bad_name: 'Pas de lien, d\'adresse ni de < > dans le nom du banc.' });
+Object.assign(T.en, { e_bad_name: 'No links, addresses or < > in the bench name.' });
 window.I18N = { LANGS, BADGE_IDS, t, badgeName, setLang, applyDocument, locale, get lang() { return lang; } };
 })();

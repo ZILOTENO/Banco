@@ -42,6 +42,10 @@ create table if not exists public.benches (
   updated_at timestamptz not null default now()
 );
 create index if not exists benches_lat_lon on public.benches (lat, lon);
+-- Pas de lien ni d'adresse dans un nom de banc (anti-pub, anti-arnaque).
+alter table public.benches drop constraint if exists benches_name_no_link;
+alter table public.benches add constraint benches_name_no_link
+  check (name is null or name !~* '(https?:|www\.|\.(com|net|org|io|ru|xyz|fr|au)\M|@|<|>)') not valid;
 
 create table if not exists public.checkins (
   id bigint generated always as identity primary key,
@@ -109,7 +113,8 @@ drop policy if exists "mes badges" on public.user_badges;
 create policy "mes badges" on public.user_badges for select to authenticated using (user_id = (select auth.uid()));
 
 revoke all on all tables in schema public from anon, authenticated;
-grant select on public.benches to anon, authenticated;
+grant select (id, lat, lon, name, type, view, access, extreme, missing, described, created_at, updated_at)
+  on public.benches to anon, authenticated; -- jamais created_by
 grant select on public.checkins, public.ratings, public.reports, public.user_badges to authenticated;
 
 -- ---------------------------------------------------------------- Outils internes
@@ -175,11 +180,15 @@ end $$;
 
 -- ---------------------------------------------------------------- Fonctions publiques
 -- Bancs décrits ou modifiés dans une zone (les bancs OSM bruts viennent d'OSM).
-create or replace function public.benches_in_bbox(s double precision, w double precision, n double precision, e double precision)
-returns setof public.benches language sql stable security definer set search_path = '' as $$
-  select * from public.benches
-   where lat between s and n and lon between w and e
-     and (described or missing or id like 'u/%')
+drop function if exists public.benches_in_bbox(double precision, double precision, double precision, double precision);
+create function public.benches_in_bbox(s double precision, w double precision, n double precision, e double precision)
+returns table (id text, lat double precision, lon double precision, name text, type text, view smallint, access smallint,
+               extreme boolean, missing boolean, described boolean)
+language sql stable security definer set search_path = '' as $$
+  select b.id, b.lat, b.lon, b.name, b.type, b.view, b.access, b.extreme, b.missing, b.described
+    from public.benches b
+   where b.lat between s and n and b.lon between w and e
+     and (b.described or b.missing or b.id like 'u/%')
      and n - s <= 1 and e - w <= 1
    limit 2000;
 $$;

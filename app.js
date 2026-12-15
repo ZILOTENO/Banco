@@ -84,6 +84,7 @@ function errText(e) {
   const msg = String((e && (e.message || e.error_description)) || e || '');
   const code = ERRORS.find((c) => msg.includes(c));
   if (code) return t('e_' + code);
+  if (msg.includes('benches_name_no_link')) return t('e_bad_name');
   if (/fetch|network|Load failed/i.test(msg)) return t('e_network');
   if (/token|otp|expired|invalid/i.test(msg)) return t('e_code');
   return t('e_generic');
